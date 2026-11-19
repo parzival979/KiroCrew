@@ -108,6 +108,7 @@ from kiro_crew.dashboard.chat_api import resume_window as _owner_resume_window
 from kiro_crew.dashboard.chat_api import send_binding as _owner_send_binding
 from kiro_crew.dashboard.chat_api import send_decision as _owner_send_decision
 from kiro_crew.dashboard.chat_api import send_gates as _owner_send_gates
+from kiro_crew.dashboard.chat_api import send_preflight as _owner_send_preflight
 from kiro_crew.dashboard.chat_api import session_relaunch as _owner_session_relaunch
 from kiro_crew.dashboard.chat_api import slot_approval as _owner_slot_approval
 from kiro_crew.dashboard.chat_api import slot_approve as _owner_slot_approve
@@ -162,8 +163,6 @@ from kiro_crew.dashboard.chat_api.app_admission import (  # noqa: F401
 )
 from kiro_crew.dashboard.chat_api.chat_send import (  # noqa: F401
     _api_chat_send,
-    _send_harness_command,
-    _sweep_stale_permissions,
     api_chat,
 )
 from kiro_crew.dashboard.chat_api.conductor_close import (  # noqa: F401
@@ -281,6 +280,10 @@ from kiro_crew.dashboard.chat_api.send_gates import (  # noqa: F401
     _composer_locked_answer,
     _send_id_of,
     _settle_send_race,
+)
+from kiro_crew.dashboard.chat_api.send_preflight import (  # noqa: F401
+    _send_harness_command,
+    _sweep_stale_permissions,
 )
 from kiro_crew.dashboard.chat_api.session_relaunch import (  # noqa: F401
     _report_reload_respawn,
@@ -973,6 +976,12 @@ RESERVED_ROW_META_KEYS = frozenset(
         # Redirects a pin or link on a superseded row (`_retire_superseded_steer_row`).
         "supersededBy",
         REQUEUED_STEER_ROW_MID_META,
+        # Names the waiting-on-you ask a row answers; only the row's append stamps it.
+        "waitingOnYou",
+        # The asks pinned when a queued message was sent; only the queue stamps it.
+        "waitingOnYouShown",
+        # The owner replaced a queued message's words; only the queue edit stamps it.
+        "waitingOnYouOwnerEdit",
     }
 )
 
@@ -1616,6 +1625,7 @@ _facade_compose(
         _owner_chat_send,
         _owner_send_decision,
         _owner_send_gates,
+        _owner_send_preflight,
         _owner_conductor_close,
         _owner_continue_turn,
         _owner_crew_steer,

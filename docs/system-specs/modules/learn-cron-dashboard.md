@@ -3486,6 +3486,9 @@ specified compatibility change.
   - `send_gates`: the Shared Crew gates that send passes, the typing lease
     (`_composer_locked_answer`), the send race (`_settle_send_race`) and the
     commit of a claim it won (`_committed_if_accepted`);
+  - `send_preflight`: the two checks that send makes on a slot first, the
+    turn-start sweep of orphaned permission rows (`_sweep_stale_permissions`)
+    and the harness slash command a message opens with (`_send_harness_command`);
   - `crew_steer` — a person's steer into a Crew Mode worker: whether a send is
     one (`_person_crew_worker_root`), the queue-entry marker the drain records it
     by (`mark_crew_steer`), and the hold on a steer written into a running turn
@@ -5825,6 +5828,42 @@ Stopping, interrupting, or deleting a slot unblocks its pending blocking questio
 **Non-dashboard surfaces**: a resolved non-`dashboard:` session key, or one with no dashboard surface, is answered with the `[OPTIONS:]`-tag hint instead of a card; a sub-agent resolves no strict key at all and gets the same hint, so it can never address its parent's tab.
 
 Bounds (`validation_parts/ask_question_card.py`, single source of truth): ≤ `_ASK_MAX_QUESTIONS` (4) questions, ≤ `_ASK_MAX_OPTIONS` (6) options each, question 500 / header 50 / label 200 / description 500 chars; answers are bounded by `_ASK_MAX_ANSWER_LEN`, which is derived (not hand-set) so that the header plus four max-length question/answer lines fits `MAX_TOOL_RESULT_CHARS` — any input within the per-field limits is accepted, and the rendered-result cap above is only the backstop for JSON escaping or redaction growing the text. The frontend's custom-answer `maxLength` (`ASK_MAX_ANSWER_LEN`, `utils/askQuestionTool.ts`) mirrors it and `askQuestionTool.test.ts` recomputes the derivation from the Python source.
+
+### Waiting-on-you cards (`waiting_on_you`)
+
+`waiting_on_you` pins an ask above the composer that stays across turns, reloads and restarts; `waiting_on_you_clear` removes one or all. Unlike `ask_question` neither tool blocks: each makes one call and returns. User-facing documentation lives in `src/kiro_crew/docs/waiting-on-you.md`; this section is the contract.
+
+The tools (`mcp_tools/control_parts/waiting.py`) validate the declaration with `waiting_on_you_contract.validate_declaration` (the same function the route runs) and forward it to two STRICT internal routes (`handlers/waiting_on_you.py`): X-Internal-Secret, no cookie fall-through, and the caller is the attested `X-Session-Key`, never a body field. `_agent_slot` refuses in this order. The 403 and 409 `plain_chats_only` refusals are SEL-audited with `source="agent_waiting"`, `outcome="denied"`; the crew worker refusal is audited by `ask_question._crew_worker_refusal` itself:
+
+- `403 session_unattested`: the caller's session is not attested.
+- `403 not_dashboard_session`: the key is not a `dashboard:` session.
+- `404 slot_not_found`: no open tab shows the session (`ask_question._slot_key_from_session`, the same lookup the question card uses). This one is not an authorization event and is not audited.
+- A conductor-mode worker gets the crew worker refusal that tells it to ask its conductor, the same `ask_question._crew_worker_refusal` the question card uses, audited with `source="dashboard"`, `tool_name="ask_question"`. It is inert while `crew_mode.APPROVAL_ROUTING_LIVE` is off, so today a worker falls through to the next check.
+- `409 plain_chats_only`: the tab is a conductor chat (`crew_mode.runs_crew_mode` on the slot's agent, kind, mode and stamp) or a Bot chat (the slot's `mode` or `agent_kind` is `member`, or the attested execution context's `selection_kind` is `member`), which includes a Bot's own conductor chat. The reply's `error` is `PLAIN_CHATS_ONLY_MESSAGE`, which points a conductor at `work_ask_record` (the Board's **Needs your input**) and a Bot at asking as it does without cards; the tool relays it verbatim. Nothing is pinned or cleared. A plain chat that turns on Crew Mode keeps the asks it pinned, and its `waiting_on_you_clear` is refused from then on; those asks still end when the owner answers or writes, dismisses them, or 7 days pass.
+
+##### `POST /api/agent-waiting/set`
+
+Body `{key, title, detail?, options?}`, bounded as in the user doc; an over-long field is `400 invalid_ask`, never cut. Agent text passes credential and exfiltration-URL redaction before it is stored. Due asks expire first. A fifth new key is `409 too_many_asks` naming the pinned keys. A declaration identical to the pinned ask answers `changed: false` and publishes nothing. Responds `{ok, ask, changed, keys}`. A tab closed or replaced while the route awaited is `404 slot_not_found`.
+
+##### `POST /api/agent-waiting/clear`
+
+Body `{key}` or `{all: true}`, exactly one; anything else is `400 invalid_ask`. Responds `{ok, cleared, keys}`; clearing a key that is not pinned is not an error.
+
+##### `POST /api/chat/slots/{slot}/waiting-on-you/{key}/dismiss`
+
+The owner's ✕. Body `{ask_id}`. `_deny_app_token` and `_deny_non_owner` run first, then `is_host_owner_dashboard_request`: an admitted Shared Crew teammate is `403 owner_only` (audited), since a teammate sees the card read-only. An ask the agent replaced is `409 superseded`, and one already gone is `409 cleared`.
+
+#### Store and slot field
+
+`dashboard/waiting_on_you.py` keeps the asks in `waiting_on_you.json` under the data home through `signed_json_store` (one keyed MAC per record, shared with the change-card store). The file is read bounded (`STORE_FILE_MAX`, 4 MiB); an edited or foreign record is dropped on load, and a read or key error leaves the store unloaded, so every change is refused until a later read succeeds and the file is never replaced from a partial view. Incognito and temporary slots are held in memory only. At most `MAX_ASKS` (4) asks per slot; an ask expires 7 days after it last changed. The slot projection carries them as `waiting_on_you` (oldest first). A fork or transfer starts with none and deleting the session removes them.
+
+#### Answers and retirement
+
+An answer is an ordinary `POST /api/chat` send whose meta names the ask (`waitingOnYouAnswer: {key, ask_id}`). A non-owner's claim is stripped before the send is admitted. The claim is admitted only while the ask is pinned and has no other answer queued (`waiting_on_you_events.admit_answer`); it is checked again when the user row is written, so two windows cannot both answer one ask. A card answer is never steered and never merged in the queue. The owner's own typed message, chip click or edit-and-resend retires every ask pinned when it was sent (`shown_at_send`), or when a queued message was last edited (`waitingOnYouOwnerEdit`, a mark the queue drain keeps apart when merging, so the owner's edited words never share a row with another person's). Messages from teammates, channels and automation retire nothing.
+
+Each change writes one quiet transcript row through `chat_cards.record_waiting` (`Pinned:`, `Answered:`, `Dismissed:`, `Cleared:`, `Closed:`, `Expired:`), drawn by `cards/WaitingHistoryRow`; see the `waiting` surface in [`history.md`](history.md). A loop that replaces an ask each cycle with new text adds a `Pinned:` row each time; an identical declaration adds none.
+
+Each turn while an ask is pinned, or one ended since the agent's last turn, carries a `[WAITING ON YOU]` context block (under 6,000 characters) that lists the pinned asks and names each ended one once.
 
 ### Tasks & capacity (`handlers/tasks.py`, `pages/system/TasksCapacityCard.tsx`)
 

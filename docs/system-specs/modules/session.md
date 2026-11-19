@@ -220,7 +220,10 @@ here, and `loadOlderMessages` with the slot capture `chatPins.test.tsx` reads.
 `requestStop` stays too, because it dispatches this slice's own actions. The
 transcript-window and
 history-cache owners are listed in
-[history](history.md#the-dashboard-transcript-window-frontend); Side Chat,
+[history](history.md#the-dashboard-transcript-window-frontend);
+the slot's `waiting_on_you` field (its pinned waiting-on-you asks, oldest first)
+and a queued entry's `waiting_on_you_answer` claim (`queue.ts`, `wire.ts`) in
+[learn-cron-dashboard](learn-cron-dashboard.md#waiting-on-you-cards-waiting_on_you); Side Chat,
 sub-agent and MCP App state in [side](side.md), [subagent](subagent.md) and
 [mcp-apps](mcp-apps.md).
 

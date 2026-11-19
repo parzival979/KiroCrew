@@ -760,8 +760,11 @@ from taskrunner_switch_helpers import task_runner_on  # noqa: E402,F401 -- bound
 # ``from conftest import make_dir_link`` keeps working.
 from kiro_crew.testing.links import make_dir_link  # noqa: E402,F401
 
-# Pinned memory's per-test reset, on its own line apart from the sorted lists above.
+# Pinned memory's and waiting-on-you's per-test resets, apart from the sorted lists above.
 from conftest_resets_pinned_memory import _reset_pinned_memory  # noqa: E402,F401  # isort: skip
+from conftest_resets_waiting_on_you import (  # noqa: E402,F401  # isort: skip
+    _isolate_waiting_on_you_stores,
+)
 
 # The PEM anchor is ASSEMBLED from fragments and split mid-word, so no source line
 # here carries a whole BEGIN...KEY header for the internal content scan to flag.

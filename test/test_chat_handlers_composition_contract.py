@@ -671,9 +671,9 @@ slot_settings | _turn_timeout_body_value | function
 slot_settings | _turn_timeout_payload | async function
 slot_settings | api_chat_slot_turn_timeout | async function
 slot_settings | api_chat_slot_color | async function
-chat_send | _sweep_stale_permissions | function
+send_preflight | _sweep_stale_permissions | function
 send_binding | _send_binds_agent | function
-chat_send | _send_harness_command | async function
+send_preflight | _send_harness_command | async function
 send_decision | steer_is_auto | function
 send_decision | decided_message_handling | async function
 chat_send | api_chat | async function
