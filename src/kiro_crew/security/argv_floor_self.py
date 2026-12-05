@@ -16,8 +16,9 @@ readers of a flat command substitution (``_static_substitution_output``,
 above this module.
 ``kiro_crew.security.argv_floor`` serves every name defined here, and a patch through it
 reaches this module (:mod:`kiro_crew._facade_mirror`). This module reads the shell reader,
-the inline-payload checks, the Windows by-name kill reader (``self_kill_windows``) and the
-shared name vocabulary below it, and imports no other part of the argv floor.
+the inline-payload checks, the Windows by-name kill reader (``self_kill_windows``), the
+``git grep`` pager read (``self_kill_git_pager``) and the shared name vocabulary below it,
+and imports no other part of the argv floor.
 """
 
 from __future__ import annotations
@@ -1207,6 +1208,8 @@ def _self_kill_span(text_lower: str, *, raw_text: "str | None" = None) -> "tuple
     pattern); bare ``kill`` takes PIDs, reaching the product only via a
     substitution that resolves the name (``kill $(pgrep -f kirocrew)``, a pidfile,
     backticks) -- a ``kill <pid>`` that merely mentions a product path is not one.
+    A third is the pager a ``git grep`` opens, read by the git/tar floor's own
+    extractor (``_git_grep_pagers``) and spanning the whole command.
     """
     if raw_text is not None and "KIROCREW_SCRATCH" in raw_text:  # judged with the path in
         from .self_kill_scratch_var import scratch_verdict as _sv
@@ -1410,7 +1413,14 @@ def _self_kill_span(text_lower: str, *, raw_text: "str | None" = None) -> "tuple
                     _shell_normalizer._resolved_word_view(word)
                 ):
                     return whole
-    return None
+    from .self_kill_git_pager import git_grep_pager_kills  # local: it imports this module
+
+    # The pager read reads no here-document body, so it takes the view that blanks every
+    # body the data view can place; a text without ``grep``, or under the guard, keeps
+    # ``view``.
+    if cased is not None and not guarded and "<<" in text_lower and "grep" in text_lower:
+        view = _heredoc_data_view(cased, every_program=True).lower()
+    return whole if git_grep_pager_kills(view) else None
 
 
 # ── Self-protection subcommand floor (argv-structural) ──────────────────────
@@ -1586,7 +1596,9 @@ _HEREDOC_DATA_PROGRAMS = frozenset({"cat", "tee"})
 _PYTHON_INERT_OPTIONS = frozenset({"-u", "-b", "-s"})
 
 
-def _heredoc_data_view(text_lower: str, *, python_programs: bool = False) -> str:
+def _heredoc_data_view(
+    text_lower: str, *, python_programs: bool = False, every_program: bool = False
+) -> str:
     """*text_lower* with each heredoc body that no shell or program runs blanked out.
 
     A body is data when bash expands nothing in it (a quoted tag, or no ``$``,
@@ -1613,6 +1625,10 @@ def _heredoc_data_view(text_lower: str, *, python_programs: bool = False) -> str
     Python reading its program from stdin (:func:`_python_stdin_program`) makes the
     body data whatever its statements call, and a stored script's body is data
     whatever it calls. Every other guard above still holds.
+
+    *every_program* is for the self-kill floor's ``git grep`` pager read, which reads
+    no body: every body bash expands nothing in is blanked, whichever program and how
+    many commands the text has, under the same guards.
     """
     if "<<" not in text_lower:
         return text_lower
@@ -1637,7 +1653,7 @@ def _heredoc_data_view(text_lower: str, *, python_programs: bool = False) -> str
         live = live[1:]
     elif len(live) == 2 and _is_stored_script(live[0], live[1], text_lower):
         stored, live = live[0], live[:1]
-    if len(live) != 1:
+    if len(live) != 1 and not every_program:
         return text_lower  # another command can rebind the name (alias, hash -p, PATH)
     # The reader matches a heredoc's closing tag literally, but bash decodes a tag
     # spelled with ``$'…'`` / quotes / a backslash before matching it. So such a tag
@@ -1646,7 +1662,7 @@ def _heredoc_data_view(text_lower: str, *, python_programs: bool = False) -> str
     # every ``<<`` tag in the text is a plain word the reader and bash read alike.
     if _any_decorated_heredoc_tag(text_lower):
         return text_lower
-    view = text_lower
+    blanked: "list[tuple[int, int]]" = []
     for cmd, argv in zip(commands, argvs):
         if not argv or cmd.separator.startswith("|"):
             continue
@@ -1657,22 +1673,31 @@ def _heredoc_data_view(text_lower: str, *, python_programs: bool = False) -> str
             and all(word.lower() in _PYTHON_INERT_OPTIONS for word in options)
         )
         python = python or (python_programs and _python_stdin_program(argv))
-        if argv[0] not in _HEREDOC_DATA_PROGRAMS and not python:
+        if argv[0] not in _HEREDOC_DATA_PROGRAMS and not python and not every_program:
             continue
         for doc in cmd.heredocs:
             if not doc.quoted and any(ch in doc.body for ch in "$`\\"):
                 continue
-            cased = _submitted_body(text_lower, doc.start, doc.end)
-            if python and not python_programs and not _python_body_is_data(doc.body, cased):
+            if python and not (
+                python_programs
+                or every_program
+                or _python_body_is_data(doc.body, _submitted_body(text_lower, doc.start, doc.end))
+            ):
                 continue
             if cmd is stored and any(
                 ln.lstrip(" \t\f").startswith("#") and "coding" in ln
                 for ln in doc.body.split("\n")[:2]
             ):
                 continue  # a stored file's comment line here may declare its encoding
-            blank = "".join(ch if ch == "\n" else " " for ch in doc.body)
-            view = view[: doc.start] + blank + view[doc.end :]
-    return view
+            blanked.append((doc.start, doc.end))
+    # Built once: a copy per body would make the view quadratic in the bodies.
+    view, pos = [], 0
+    for start, end in sorted(blanked):
+        view.append(text_lower[pos:start])
+        view.append("".join(ch if ch == "\n" else " " for ch in text_lower[max(pos, start) : end]))
+        pos = max(pos, end)
+    view.append(text_lower[pos:])
+    return "".join(view)
 
 
 def _is_plain_cd(cmd: "ShellCommand", text_lower: str) -> bool:
