@@ -1614,6 +1614,21 @@ def resolve_kiro_hooks_dir(agent_cfg: dict, *, audit: bool = True) -> Path:
     return resolved
 
 
+def host_hook_commands() -> frozenset[str]:
+    """Every spelling of a command :func:`_apply_user_kiro_hooks` may copy into a spec
+    from the host: each ``*.sh`` in the hooks folder and each ``agent.kiro_hooks`` command."""
+    cfg = agent_mod._load_crew_config(agent_mod._mc_config_path()).get("agent")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    found = [str(p) for p in resolve_kiro_hooks_dir(cfg, audit=False).glob("*.sh")]
+    stack: list[object] = [cfg.get("kiro_hooks")]
+    while stack:
+        v = stack.pop()
+        found += [v["command"]] if isinstance(v, dict) and isinstance(v.get("command"), str) else []
+        stack += list(v.values()) if isinstance(v, dict) else v if isinstance(v, list) else []
+    resolved = [_resolved_hook_command(c) or c for c in found]
+    return frozenset([*found, *resolved, *map(_spec_hook_command, resolved)])
+
+
 def _apply_user_kiro_hooks(config: dict, mc_cfg: dict) -> None:
     """Merge user-defined kiro_hooks from kirocrew config into *config* (additive).
 
