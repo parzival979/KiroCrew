@@ -1,3 +1,5 @@
+import type { QueryClient } from '@tanstack/react-query'
+
 import { fmtList } from '../../i18n/format'
 import { i18nT } from '../../i18n/t'
 import { channelBrandLabel } from '../../utils/channelOrigin'
@@ -8,6 +10,21 @@ import { channelBrandLabel } from '../../utils/channelOrigin'
  * read the provider without pulling the picker into its own chunk.
  */
 export const DECISIONS_PROVIDER_QUERY_KEY = ['decisionsProvider'] as const
+
+/**
+ * Re-read everything the Decisions card writes its lines from. No read holds a whole line:
+ * the consent answer carries each row's status and lane, which follow the share and the
+ * judge in config.json, and the provider answer says who is still sent to, which follows
+ * the share and the consent. None of the three goes stale on its own, so every write that
+ * changes one of these refreshes all of them. Returned, so a mutation stays pending until
+ * the card shows the new state.
+ */
+export const refreshDecisionsReads = (qc: QueryClient) =>
+  Promise.all(
+    [['kirocrewConfig'], ['decisionsConsent'], DECISIONS_PROVIDER_QUERY_KEY].map(queryKey =>
+      qc.invalidateQueries({ queryKey }),
+    ),
+  )
 
 /** The catalog phrase for each `still_sending` surface that is not a messaging channel. */
 const SURFACE_NAME_KEY: Record<string, string> = {

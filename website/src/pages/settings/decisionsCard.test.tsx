@@ -398,7 +398,8 @@ describe('Decisions preview card', () => {
     } as never)
     renderSection()
     await waitFor(() => {
-      expect(screen.getByText(/No decision model is chosen\. Pick one below/)).toBeInTheDocument()
+      // Not "pick one to turn this on": the switch reads on.
+      expect(document.getElementById('decisions-egress-note')).toHaveTextContent(/^No decision model runs, and nothing is sent to one\./)
     })
     expect(decisionsSwitch().getAttribute('aria-disabled')).not.toBe('true')
   })
@@ -798,7 +799,9 @@ describe('Decisions preview card', () => {
     // The card's own frame speaks for the Jev endpoint: its heading says "while this is
     // on" and its intro says nothing is sent while it is off. Both are beside the point
     // on this lane, so the panel states which lane answers and where the evidence goes.
-    expect(panelText).toContain('switch above does not govern it')
+    expect(screen.getByTestId('decisions-judge-lane-note').textContent).toContain(
+      'A loop with its own wake or quiet conditions sends what it reads to your current model provider, where the small model judges it, until it stops or drops them.',
+    )
   })
 
   it('opens the judge point when a link asks for its provider or model', async () => {
@@ -922,9 +925,7 @@ describe('Decisions preview card', () => {
     await waitFor(() => {
       expect(screen.getByText('Which judge answers')).toBeInTheDocument()
     })
-    expect(screen.getByRole('tabpanel').textContent ?? '').not.toContain(
-      'switch above does not govern it',
-    )
+    expect(screen.queryByTestId('decisions-judge-lane-note')).toBeNull()
   })
 
   it('fades the egress note only when the gateway cannot run this at all', async () => {
@@ -1615,7 +1616,7 @@ describe('Decisions preview card', () => {
       // DOM shape this test has no business asserting.
       const body = document.body.textContent ?? ''
       expect(body).toContain(
-        'A sub-agent started without a model has its task sent to the decision model, which picks one.',
+        'Lets the decision model read the task of a sub-agent started without a model, and pick a model for it.',
       )
       expect(body).toContain('A task that matches a known key or token pattern is not sent.')
       // The switch is drawn only while that key is on, so the copy has no reason to

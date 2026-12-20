@@ -20,6 +20,8 @@ const PROVIDER_ENTRY_KEYS = new Set([
   `${TAB}decisions_custom_loopback_no_key`,
   `${TAB}decisions_judge_provider_desc`,
   `${TAB}decisions_judge_provider_jev`,
+  // It says what choosing the judge's option of that name changes, so it uses its name.
+  `${TAB}decisions_nudge_evidence_later_small`,
   `${TAB}decisions_provider_jev`,
   `${TAB}decisions_provider_measured`,
   `${TAB}decisions_provider_quality`,

@@ -44,6 +44,9 @@ const OFF = {
   desktopText: false,
   browser: false,
   browserImages: false,
+  // Not reported: the card says it cannot tell, and names no lapsed grant.
+  browserSends: null,
+  lapsedScopes: [],
   // And the prior-conversation ceiling reads 0, which is the least that can leave.
   historyBudget: 0,
 }
@@ -77,6 +80,8 @@ describe('readConsent', () => {
         desktopText: false,
         browser: false,
         browserImages: false,
+        browserSends: null,
+        lapsedScopes: [],
         // Nor does it consent to prior turns: an unmentioned ceiling is 0.
         historyBudget: 0,
       })
@@ -158,6 +163,17 @@ describe('readBucket', () => {
   })
 })
 
+describe('what the browser sends and which grants lapsed', () => {
+  const base = { enabled: true, configured_endpoint: ENDPOINT, permits: true }
+  it('reads exact trues and names, and nothing sloppier', () => {
+    expect(readConsent({ ...base, browser_sends: { outlines: true, screenshots: 'true' } }).browserSends)
+      .toEqual({ outlines: true, screenshots: false })
+    expect(readConsent({ ...base, browser_sends: 'yes' }).browserSends).toBeNull()
+    expect(readConsent({ ...base, lapsed_scopes: ['memory_text', 3] }).lapsedScopes).toEqual(['memory_text'])
+    expect(readConsent({ ...base, lapsed_scopes: 'memory_text' }).lapsedScopes).toEqual([])
+  })
+})
+
 describe('readDecisions', () => {
   it('is unsupported whenever consent is, whatever the config says', () => {
     // A shadow-era `preview: true`, or a hand-edited `enabled: true` in
@@ -189,6 +205,8 @@ describe('readDecisions', () => {
         desktopText: false,
         browser: false,
         browserImages: false,
+        browserSends: null,
+        lapsedScopes: [],
         // Absent from this payload, so the ceiling reads as 0 — the shipped
         // default, and the least that can leave the machine.
         historyBudget: 0,

@@ -19,7 +19,12 @@ from kiro_crew.decisions import consent, gate
 
 DEFAULT_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 POINT = "voice.addressed"
-OTHER_SCOPES = ("tool_args", "compaction", "memory_text", "nudge_evidence")
+OTHER_SCOPES = (
+    "tool_args",
+    "compaction",
+    consent.STATE_KEY_MEMORY_TEXT,
+    consent.STATE_KEY_NUDGE_EVIDENCE,
+)
 
 
 @pytest.fixture

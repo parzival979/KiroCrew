@@ -75,6 +75,7 @@ from kiro_crew.decisions.local_models import is_loopback_endpoint
 from kiro_crew.decisions.points import MAX_KEY_CHARS, build_history
 from kiro_crew.decisions.points import history_budget as _history_budget
 from kiro_crew.decisions.points import prior_turns as _prior_turns
+from kiro_crew.decisions.scan_text import clip
 from kiro_crew.decisions.types import Answer, Choice, Question
 from kiro_crew.trigger_match import MIN_TRIGGER_OVERLAP, trigger_score, words_of
 
@@ -492,7 +493,7 @@ def message_excerpt(text: str) -> str:
     cannot disagree: :func:`build_state_rows` sends this, and
     :func:`message_chars` measures the same call.
     """
-    return (text or "")[:MAX_MESSAGE_CHARS]
+    return clip(text or "", MAX_MESSAGE_CHARS)
 
 
 def message_chars(text: str) -> int:

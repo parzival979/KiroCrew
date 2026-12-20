@@ -29,6 +29,7 @@ import {
   isRefusedSageMaker,
   providerPermitted,
   savedEntryNotAnswering,
+  refreshDecisionsReads,
   stillSendingSentence,
 } from './decisionsProviderQuery'
 
@@ -470,12 +471,7 @@ export function DecisionsProviderPicker({
     },
     // The endpoint moved, so the consent row's "sent to" line and the config read
     // both change with it.
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: DECISIONS_PROVIDER_QUERY_KEY }),
-        qc.invalidateQueries({ queryKey: ['decisionsConsent'] }),
-        qc.invalidateQueries({ queryKey: ['kirocrewConfig'] }),
-      ]),
+    onSettled: () => refreshDecisionsReads(qc),
   })
   const removeMut = useMutation({
     mutationFn: (id: string) => api.removeDecisionsLocalModel(id),
@@ -839,8 +835,9 @@ export function DecisionsProviderPicker({
           disabled={frozen || saveMut.isPending || blockedId(PRESET_SAGEMAKER)}
           available={sageMakerAvailable}
           // Only once saved, and only while the fields still show that saved
-          // endpoint: an unsaved draft is not "this endpoint" yet.
-          notSending={!consentOn && data.active === PRESET_SAGEMAKER && sameSageMaker(smValue, data.sagemaker)}
+          // endpoint: an unsaved draft is not "this endpoint" yet. Not where the administrator
+          // refuses it: the step the line gives, turning the switch on, is held there.
+          notSending={!consentOn && !blockedId(PRESET_SAGEMAKER) && data.active === PRESET_SAGEMAKER && sameSageMaker(smValue, data.sagemaker)}
         />
       )}
       {entries.filter(e => e.position !== 'first').map(entryOption)}

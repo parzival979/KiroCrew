@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '../api/client'
+import table from './fixtures/decisionsGateTable.json'
 
 const ENDPOINT = 'https://api.typesafe.ai/v1/systemone'
 
@@ -54,6 +55,23 @@ describe('a scope write carries no switch', () => {
     // And no `tool_args` either: an omitted scope is preserved, so naming it would let
     // one switch move the other.
     expect(body).toEqual({ endpoint: ENDPOINT, compaction: true })
+  })
+
+  it.each(Object.entries(table.grant_fields))(
+    'grants %s in the field that names the description on this page, and revokes by name',
+    async (scope, field) => {
+      const captured = captureBody()
+      await api.saveDecisionsScope(scope, true)
+      expect(captured.read()).toEqual({ [field]: true })
+      await api.saveDecisionsScope(scope, false)
+      expect(captured.read()).toEqual({ [scope]: false })
+    },
+  )
+
+  it('sends a scope whose description did not change under its own name', async () => {
+    const captured = captureBody()
+    await api.saveDecisionsScope('compaction', true)
+    expect(captured.read()).toEqual({ compaction: true })
   })
 
   it('still sends the switch when the switch is what moved', async () => {

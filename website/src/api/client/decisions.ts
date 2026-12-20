@@ -8,6 +8,17 @@
 
 import type { ClientTransport } from './transport'
 
+/**
+ * The field that GRANTS a scope whose switch's description came to name more, by the
+ * scope's name (`consent.GRANT_FIELDS`). Written here and never read from the GET: it is
+ * this page saying which description it shows. A page older than the gateway sends the
+ * scope's name instead, and the gateway refuses that yes with a 409.
+ */
+const SCOPE_GRANT_FIELD: Record<string, string> = {
+  memory_text: 'memory_text_with_site_notes',
+  nudge_evidence: 'nudge_evidence_with_comments',
+}
+
 /** Decision-seam consent as returned by GET/PUT /api/decisions/consent.
  *  `enabled` is the keystone; `endpoint` is the address it was given for;
  *  `configured_endpoint` is where config.json points now; `permits` is whether a
@@ -65,6 +76,14 @@ export interface DecisionsConsentData {
    */
   browser?: boolean
   browser_images?: boolean
+  /**
+   * What the browser's steps send the configured address once consent stands for it:
+   * now, or after Decisions is turned on. The gateway's own reading of the recorded
+   * answers, the address and what the model takes. Absent on an older gateway.
+   */
+  browser_sends?: { outlines: boolean; screenshots: boolean }
+  /** Scopes whose earlier grant lapsed: its description left out texts already sent. */
+  lapsed_scopes?: string[]
   /**
    * One row per decision point this GATEWAY ships, projected from the seam's own
    * registry (`decisions/gate.py`). The card lists these rather than an array
@@ -259,8 +278,10 @@ export function createDecisionsEndpoints({ get, post, put, del, j }: ClientTrans
     // governance pin) unless consent is already in force for the address config
     // names. So the omission can only ever move a scope under a consent that
     // already stands.
+    // A yes goes in the field that names the description this page shows
+    // (`SCOPE_GRANT_FIELD`); a no goes under the scope's name, which every gateway takes.
     saveDecisionsScope: (scope: string, value: boolean) =>
-      put('/api/decisions/consent', { [scope]: value }).then(j) as Promise<DecisionsConsentData>,
+      put('/api/decisions/consent', { [value ? (SCOPE_GRANT_FIELD[scope] ?? scope) : scope]: value }).then(j) as Promise<DecisionsConsentData>,
     // The prior-conversation CEILING, on the keystone beside the switch it belongs to
     // and NOT through the config route. What it bounds is how much of the conversation
     // leaves the machine, so it is consent, and consent does not live in an

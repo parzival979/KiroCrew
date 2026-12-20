@@ -71,6 +71,7 @@ from kiro_crew import model_registry
 from kiro_crew.decisions import log as _log
 from kiro_crew.decisions.points import build_history, history_budget, prior_turns
 from kiro_crew.decisions.pool import off_loop
+from kiro_crew.decisions.scan_text import clip
 from kiro_crew.decisions.types import Answer, Choice, Question
 
 logger = logging.getLogger(__name__)
@@ -500,7 +501,7 @@ def build_state(
     when there is none, the same shape rule ``skills.select`` follows, so at the
     shipped budget of 0 the request carries the message alone.
     """
-    state: dict[str, Any] = {"message": (text or "")[:MAX_MESSAGE_CHARS]}
+    state: dict[str, Any] = {"message": clip(text or "", MAX_MESSAGE_CHARS)}
     if history_rows:
         state["history"] = [dict(row) for row in history_rows]
     return state

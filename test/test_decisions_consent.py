@@ -265,6 +265,22 @@ class TestRead:
         # The outline scope is untouched by this exception.
         assert consent.consented_browser() is True
 
+    @pytest.mark.parametrize("endpoint", [DEFAULT_ENDPOINT, CUSTOM, SAGEMAKER])
+    def test_only_the_browser_scopes_can_start_on(self, keystone, endpoint):
+        """The egress note: apart from the two browser switches, every switch starts off.
+
+        Every ``consented_*`` reader is asked, so a new scope that reads yes with
+        nothing recorded fails here; the history ceiling reads 0.
+        """
+        keystone.write_text(json.dumps({"enabled": True, "endpoint": endpoint}), encoding="utf-8")
+        readers = [name for name in dir(consent) if name.startswith("consented_")]
+        on = {name for name in readers if getattr(consent, name)() is True}
+        expected = {"consented_browser", "consented_browser_images"}
+        assert on == (
+            expected - {"consented_browser_images"} if endpoint == SAGEMAKER else expected
+        )
+        assert consent.consented_history_budget() == 0
+
     def test_an_unreadable_file_is_not_consented(self, keystone):
         keystone.write_text('{"enabled": true}', encoding="utf-8")
         if os.name != "posix" or os.geteuid() == 0:
@@ -289,8 +305,8 @@ class TestWrite:
             # narrowest scope, so a caller that does not mention them grants none.
             "tool_args": False,
             "compaction": False,
-            "memory_text": False,
-            "nudge_evidence": False,
+            consent.STATE_KEY_MEMORY_TEXT: False,
+            consent.STATE_KEY_NUDGE_EVIDENCE: False,
             "desktop_text": False,
             # Neither browser scope is written: both are on by default, so an enable
             # that does not mention them leaves them absent.
@@ -311,8 +327,8 @@ class TestWrite:
             # re-enable cannot inherit a tool-argument scope nobody re-reviewed.
             "tool_args": False,
             "compaction": False,
-            "memory_text": False,
-            "nudge_evidence": False,
+            consent.STATE_KEY_MEMORY_TEXT: False,
+            consent.STATE_KEY_NUDGE_EVIDENCE: False,
             "desktop_text": False,
         }
         assert consent.permits(CUSTOM) is False
@@ -327,8 +343,8 @@ class TestWrite:
             "history_budget_chars": 0,
             "tool_args": False,
             "compaction": False,
-            "memory_text": False,
-            "nudge_evidence": False,
+            consent.STATE_KEY_MEMORY_TEXT: False,
+            consent.STATE_KEY_NUDGE_EVIDENCE: False,
             "desktop_text": False,
         }
 
@@ -523,6 +539,7 @@ def _points_off():
         # unavailable, which is why the row is ``off`` while still naming it.
         if name == gate.JUDGE_POINT:
             row["lane"] = gate.LANE_LLM
+            row["every_loop"] = False
         rows.append(row)
     return rows
 
@@ -568,6 +585,8 @@ class TestHandler:
             # stands).
             "browser": True,
             "browser_images": True,
+            "browser_sends": {"outlines": True, "screenshots": True},
+            "lapsed_scopes": [],
             # One row per point this build ships, projected from the seam's own
             # registry so the card lists what the gate will answer for. Nothing is
             # sent on this keystone, so every status is the effective ``off``.
@@ -1532,6 +1551,11 @@ def _gate_module():
     return gate
 
 
+def _stored_key(scope):
+    """The keystone field *scope* is stored under: its name, except the re-keyed ones."""
+    return getattr(consent, f"STATE_KEY_{scope.upper()}")
+
+
 def _keystone_statuses(rows):
     """The statuses of every point the KEYSTONE decides.
 
@@ -1571,13 +1595,13 @@ class TestPointProjection:
         assert {r["id"]: r["needs_scope"] for r in rows if r["needs_scope"]} == dict(
             gate.POINT_SCOPE_KEYS
         )
-        # Every scope named is a real keystone field, so the panel's switch writes a
-        # key the route accepts.
+        # Every scope named is one the route accepts, so the panel's switch writes a
+        # field the PUT knows. The re-keyed scopes keep their names here.
         assert {r["needs_scope"] for r in rows if r["needs_scope"]} <= {
             consent.STATE_KEY_TOOL_ARGS,
             consent.STATE_KEY_COMPACTION,
-            consent.STATE_KEY_MEMORY_TEXT,
-            consent.STATE_KEY_NUDGE_EVIDENCE,
+            consent.SCOPE_MEMORY_TEXT,
+            consent.SCOPE_NUDGE_EVIDENCE,
             consent.STATE_KEY_BROWSER,
             consent.STATE_KEY_DESKTOP_TEXT,
         }
@@ -1603,7 +1627,10 @@ class TestPointProjection:
                 {
                     "enabled": True,
                     "endpoint": DEFAULT_ENDPOINT,
-                    **{key: True for key in set(_gate_module().POINT_SCOPE_KEYS.values())},
+                    **{
+                        _stored_key(key): True
+                        for key in set(_gate_module().POINT_SCOPE_KEYS.values())
+                    },
                 }
             ),
             encoding="utf-8",
@@ -1742,7 +1769,7 @@ class TestPointProjection:
         # point stuck on ``needs_scope`` and this assertion quietly weakened.
         granted = {"enabled": True, "endpoint": DEFAULT_ENDPOINT}
         for key in set(_gate_module().POINT_SCOPE_KEYS.values()):
-            granted[key] = True
+            granted[_stored_key(key)] = True
         keystone.write_text(json.dumps(granted), encoding="utf-8")
         rows = json.loads((await _get()).text)["points"]
         assert _keystone_statuses(rows) == {"active"}

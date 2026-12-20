@@ -61,7 +61,7 @@ extends a deadline already set.
 A loop can carry a **wake judge**: two plain sentences saying what is worth
 waking for and what is not. Before each cycle, what the watched targets produced
 since the last one — a watched session's new assistant lines, a watched pull
-request's state — is read and answered against those sentences. A cycle the
+request's state, comments and reviews — is read and answered against those sentences. A cycle the
 judge calls quiet costs no turn; the session gets one short notice row instead.
 
 The agent sets it with `judge` on `monitor_start` or `monitor_update`
@@ -80,9 +80,16 @@ verdict.
 
 A gated loop that names no criteria of its own is screened under a built-in
 brief only once you grant the `nudge_evidence` scope on the Decisions card in
-Settings. That scope sends a watched session's transcript tail and a pull
-request's typed facts to the decision service, so it is off until you turn it
-on. With the scope off, such a loop runs as a plain timer. A loop whose
+Settings. That scope covers a watched session's newest assistant messages, and a
+pull request's state and checks with up to six of its newest comments and
+reviews: the text of each, who wrote it and each review's verdict. They go to the
+decision model, or to your current model provider when the small model is the
+judge, so it is off until you turn it on. A loop with criteria of its own does
+not wait for that scope: without it, the small model judges the loop and the same
+text goes to your current model provider, unless Jev is chosen as the judge, until
+the loop stops or drops its criteria. The scope you grant covers both
+destinations: if the judge changes later, the text goes to the other one with no
+new question. With the scope off, a loop with no criteria runs as a plain timer. A loop whose
 instruction names no session and no pull request, such as a conductor's patrol,
 gives the built-in brief nothing to read, so it runs as it does with the scope off.
 The built-in brief also leaves out a named session that has been closed or
