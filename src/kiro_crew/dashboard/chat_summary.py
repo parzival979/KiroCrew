@@ -16,6 +16,8 @@ judgement calls the prompt has to name.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Callable
@@ -613,6 +615,18 @@ async def read_cached_intent_summary(log: "ConversationLog", slot: Any) -> tuple
     predecessor's summary. Unreadable fails closed; a lock timeout is the same
     empty result.
     """
+    try:
+        return await read_intent_summary_or_busy(log, slot)
+    except (TranscriptBusy, OSError, ValueError):
+        return None, False
+
+
+async def read_intent_summary_or_busy(
+    log: "ConversationLog", slot: Any
+) -> tuple[dict | None, bool]:
+    """:func:`read_cached_intent_summary` for a caller that says what it could not read:
+    raises ``TranscriptBusy`` while another writer holds the transcript, and ``OSError`` or
+    ``ValueError`` for a saved summary that is there and cannot be read."""
     if is_incognito_transcript(getattr(slot, "memory_mode", "")):
         return None, False
     history_key = slot_history_key(slot)
@@ -621,9 +635,11 @@ async def read_cached_intent_summary(log: "ConversationLog", slot: Any) -> tuple
         with log.derivation_hold(transcript_lock_stems(history_key)):
             if transcript_withholds_derivation(log, history_key):
                 return None, False
-            return log.read_intent_summary(history_key)
+            summary = log.read_intent_summary(history_key)
+            if summary[0] is None:
+                # It answers the same for no file, which is no fault.
+                with contextlib.suppress(FileNotFoundError):
+                    json.loads(log._intent_summary_cache_path(history_key).read_text("utf-8"))
+            return summary
 
-    try:
-        return await asyncio.to_thread(_read)
-    except TranscriptBusy:
-        return None, False
+    return await asyncio.to_thread(_read)

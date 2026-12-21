@@ -912,13 +912,13 @@ def _run_stdio_dispatch_loop(
             elif (
                 (_included := _policy.include_for(server_name)) is not None
                 and tool_name not in _included
-                and not _policy.gives_result_tool(server_name, tool_name)
+                and not _policy.gives_tool(server_name, tool_name)
             ):
                 # The agent's spec grants this server tool by tool and opted in
                 # to having those refs honoured; a tool it did not name is not
                 # this agent's, listed or not. An EMPTY include is a server the
                 # spec withholds whole (``managedToolPolicy.excludeServers``), and
-                # ``gives_result_tool`` withholds the result tool with it.
+                # ``gives_tool`` withholds a given tool with it.
                 _whole = not _included
                 sel().log_tool_invocation(
                     session_key=_policy_session,

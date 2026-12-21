@@ -78,6 +78,13 @@ describe('api desktop agent run controls', () => {
     expect(lastCall()).toMatchObject({ method: 'POST', body: {} })
     expect(lastCall().url).toContain(`/api/computer-use/desktop-agent${suffix}`)
   })
+
+  it('desktopAgentOpened posts the open id and whether the app showed it', async () => {
+    fetchMock.mockResolvedValue(res(200, { ok: true }))
+    await api.desktopAgentOpened('open-1', false)
+    expect(lastCall()).toMatchObject({ method: 'POST', body: { id: 'open-1', opened: false } })
+    expect(lastCall().url).toContain('/api/computer-use/desktop-agent/opened')
+  })
 })
 
 describe('desktopAgentAddressed', () => {

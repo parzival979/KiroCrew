@@ -25,6 +25,7 @@ import PermissionsCard from './PermissionsCard'
 import { Reply, StepList } from './DesktopAgentStepList'
 import { useIslandDocument, useIslandFit, type IslandSize } from './useIslandWindow'
 import { islandEnding, MARK_FADE_MS, useIslandView, type IslandViewState } from './useIslandView'
+import { useDesktopAgentOpen } from './useDesktopAgentOpen'
 
 /** Status keys that say the agent cannot run here at all. */
 const UNAVAILABLE_KEYS = new Set(['desktopAgent.panel.computer_use_off', 'desktopAgent.panel.status_unavailable'])
@@ -250,6 +251,7 @@ export default function DesktopAgentPage() {
   const bridge = desktopAgentBridge()
   usePanelInputMarks()
   useIslandDocument()
+  useDesktopAgentOpen()
 
   const report = useMemo(() => {
     const set = bridge?.setPanelSize

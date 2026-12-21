@@ -87,7 +87,15 @@ function createRunStopper({
     return runNotGoing(await call("GET", STATE_PATH));
   }
 
-  return { stop };
+  /** Whether the gateway says that the open *openId* may show now: the run that asked is
+   *  going, and the session is the same one and listed. No answer is no. Never rejects. */
+  async function mayOpen(openId) {
+    if (typeof openId !== "string" || !openId) return false;
+    const body = await call("GET", `${STATE_PATH}?open=${encodeURIComponent(openId)}`);
+    return Boolean(body && body.open === true);
+  }
+
+  return { mayOpen, stop };
 }
 
 module.exports = { createRunStopper, runNotGoing, STOP_PATH, STATE_PATH, REQUEST_TIMEOUT_MS };

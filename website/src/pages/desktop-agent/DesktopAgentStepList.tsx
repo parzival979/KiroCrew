@@ -6,7 +6,7 @@
  * the same app. A new
  * step fades in, at once under reduced motion. The reply shows about three
  * lines and scrolls; both keep their newest line in view unless the person
- * scrolled up.
+ * scrolled up. A reply that was finished when the island opened shows from its top.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { motion } from 'framer-motion'
@@ -52,9 +52,10 @@ const FOLLOW_SLACK_PX = 24
 
 /** Keeps the newest row of *box* in view whenever *change* moves (a step, the
  *  reply, the run's end), unless the person scrolled up: it then stays where
- *  they put it until they scroll back down. An empty box follows again. */
-function useFollowNewest(box: RefObject<HTMLElement | null>, change: string, empty: boolean) {
-  const follow = useRef(true)
+ *  they put it until they scroll back down. A *fresh* box, one with nothing in it
+ *  yet, follows again. *start* is whether it follows from the first render. */
+function useFollowNewest(box: RefObject<HTMLElement | null>, change: string, fresh: boolean, start = true) {
+  const follow = useRef(start)
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -64,9 +65,9 @@ function useFollowNewest(box: RefObject<HTMLElement | null>, change: string, emp
   }, [box])
   useLayoutEffect(() => {
     const el = box.current
-    if (empty) follow.current = true
+    if (fresh) follow.current = true
     if (el && follow.current) el.scrollTop = el.scrollHeight
-  }, [box, change, empty])
+  }, [box, change, fresh])
 }
 
 /** The opened list: every step of the run, newest at the bottom. */
@@ -107,10 +108,14 @@ export function StepList({ feed, live, run, still }: { feed: DesktopAgentFeed; l
   )
 }
 
-/** The run's reply: about three lines, then it scrolls. */
+/** The run's reply: about three lines, then it scrolls. A finished reply is read from its
+ *  start, so the box opens at its top; one still streaming, or a new one that starts to
+ *  stream in the open box, follows its newest line. */
 export function Reply({ feed, slot }: { feed: DesktopAgentFeed; slot: string }) {
   const box = useRef<HTMLDivElement | null>(null)
-  useFollowNewest(box, String(feed.reply.length), !feed.reply)
+  const opened = useRef(feed.streaming)
+  useFollowNewest(box, String(feed.reply.length), feed.streaming && !opened.current, feed.streaming)
+  useLayoutEffect(() => { if (feed.streaming) opened.current = true }, [feed.streaming])
   return (
     <div ref={box} className="mx-3 mb-2 max-h-15 shrink-0 overflow-y-auto text-[13px] text-text" aria-live="polite" data-testid="desktop-agent-reply">
       <MarkdownRenderer content={feed.reply} streaming={feed.streaming} softBreaks slotKey={slot || undefined} />

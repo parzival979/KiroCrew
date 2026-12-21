@@ -82,6 +82,8 @@ const HOTKEY_KEY = "desktopAgent.hotkey";
  * @param {(value: unknown) => (string|null)} deps.parseRecordedHotkey
  * @param {{ reserve: Function, isReserved: Function }} deps.reservations
  * @param {() => void} deps.refreshTrayMenu
+ * @param {(request: unknown) => boolean} [deps.openInApp] bring the main window up
+ *   on a session or a dashboard page (open-in-app.js `createOpenInApp`)
  * @param {(url: string) => void} [deps.openExternal]
  * @param {() => Promise<string|null>} [deps.frontApp] the app in front now
  *   (front-app.js `readFrontApp`)
@@ -113,6 +115,7 @@ function init({
   parseRecordedHotkey,
   reservations,
   refreshTrayMenu,
+  openInApp = () => false,
   openExternal = () => {},
   frontApp = async () => null,
   openAskApp = async () => false,
@@ -454,6 +457,9 @@ function init({
       fitPanel: (size) => panel.fitSize(size),
       isPanelContents: (wc) => panel.isPanelContents(wc),
       panelDocument: (wc) => panel.panelDocument(wc),
+      // Asked of the gateway when the open's turn comes: while it waited the person may have
+      // paused, stopped or replaced the run, or closed the session.
+      openInApp: async (request) => (await stopper.mayOpen(request && request.id)) && openInApp(request),
     },
   });
 

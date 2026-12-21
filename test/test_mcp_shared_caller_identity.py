@@ -565,6 +565,36 @@ class TestStdioLoopCallerIdentity:
         finally:
             harness.close()
 
+    def test_a_given_tool_runs_past_an_include_list_only_when_given(self, monkeypatch):
+        # The desktop agent's session tools: given to its chat past a non-empty include
+        # list, as the list shows them; the same include without the give refuses them.
+        from kiro_crew.mcp_tools.catalog.desktop_sessions import FIND_TOOL
+
+        ran: list = []
+        harness = _LoopHarness(
+            monkeypatch, lambda n, a: ran.append(n) or "ok", server_name="kirocrew-core"
+        )
+        try:
+            for req_id, given in ((51, True), (52, False)):
+                policy = mcp_shared.ToolPolicy(
+                    frozenset(),
+                    "",
+                    included={"kirocrew-core": frozenset({"list_sessions"})},
+                    desktop_tools=given,
+                )
+                monkeypatch.setattr(
+                    mcp_shared, "_resolve_tool_policy", lambda *a, _p=policy, **k: _p
+                )
+                harness.send(_tools_call_with_caller(req_id, FIND_TOOL, "dashboard:desk"))
+                assert harness.wait_for(lambda _n=req_id - 50: len(harness.responses) >= _n)
+            assert ran == [FIND_TOOL]
+            outcomes = [
+                c.kwargs["outcome"] for c in harness.sel_mock.log_tool_invocation.call_args_list
+            ]
+            assert "rejected_not_included" in outcomes
+        finally:
+            harness.close()
+
     def test_unresolved_policy_refuses_the_call(self, monkeypatch):
         # The one reason that refuses. It means ONE thing -- the gateway read a
         # spec for this session and could not determine its policy -- so an

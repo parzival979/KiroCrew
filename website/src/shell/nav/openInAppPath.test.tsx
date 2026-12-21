@@ -181,6 +181,20 @@ describe('useOpenInAppPath', () => {
     resume.mockRestore()
   })
 
+  it('says that a session was closed, and never brings it back, for a link that opens open ones only', async () => {
+    vi.spyOn(api, 'chatSlotDetail').mockRejectedValue(new ApiError(404, 'not found'))
+    const meta = vi.spyOn(api, 'sessionMeta')
+    const resume = vi.spyOn(api, 'resumeChatSlot')
+    for (const key of ['chat-9-1785000000', 'notes']) {
+      const store = mountWithRoster('/chat', ['chat-1-1785000000'])
+      await act(async () => { open(`/chat?sid=${key}&live=1`) })
+      expect(store.getState().chat.agentSwitchNotice?.message).toMatch(/was closed/)
+      expect(store.getState().chat.activeSlot).toBe('chat-1-1785000000')
+    }
+    expect(meta).not.toHaveBeenCalled()
+    expect(resume).not.toHaveBeenCalled()
+  })
+
   it('keeps a newer session selection when a closed-session lookup settles late', async () => {
     const closedKey = 'chat-9-1785000000'
     const openKey = 'chat-2-1785000000'

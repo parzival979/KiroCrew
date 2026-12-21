@@ -710,6 +710,7 @@ def _search_excluding_incognito(
                 else:
                     snippet = log._content_snippet(key, snippet_q) if row.get("snippet") else ""
         except HistoryLockTimeout:
+            out.held.append(key)
             continue
         if snippet:
             row["snippet"] = snippet
