@@ -35,7 +35,7 @@ import TrustAppDesktopBox from './TrustAppDesktopBox'
 import TrustAppHostDataBox from './TrustAppHostDataBox'
 import type { DesktopRequest } from './desktopRequest'
 import { i18nT } from '../../i18n/t'
-import { CrewApiScopeList } from './crewApiScopes'
+import { CrewApiScopeList, crewApiInstallEntries, reachesTickedBots } from './crewApiScopes'
 import { findReport, isGatewayConnected, subscribeGatewayConnected } from '../../utils/errorReport'
 import { safeHref } from '../../utils/safeHref'
 import { sourceLabel, type RegistryApp } from './types'
@@ -742,7 +742,7 @@ export default function TrustAppModal({
   const kiroOperations = Array.isArray(app?.kiroOperations) ? app.kiroOperations.filter(op => typeof op === 'string') : []
   const harnessRequirements = knownHarnessRequirements(app?.harnessRequirements)
   const githubCli = Array.isArray(app?.githubCli) ? app.githubCli.filter(cmd => typeof cmd === 'string') : []
-  const crewApi = Array.isArray(app?.crewApi) ? app.crewApi.filter(scope => typeof scope === 'string') : []
+  const crewApi = crewApiInstallEntries(Array.isArray(app?.crewApi) ? app.crewApi.filter(scope => typeof scope === 'string') : [], app?.members === true)
   const awsCli = Array.isArray(app?.awsCli) ? app.awsCli.filter(op => typeof op === 'string') : []
   const workflows = Array.isArray(app?.workflows) ? app.workflows.filter(id => typeof id === 'string') : []
   const browserRecipes = recipeLines(app?.browserRecipes)
@@ -1071,7 +1071,7 @@ export default function TrustAppModal({
                 <span>{i18nT('components.appstore.trustAppModal.crew_api_heading')}</span>
               </div>
               <CrewApiScopeList scopes={crewApi} testId="trust-crew-api-scopes" />
-              <p className="text-muted leading-relaxed">{i18nT('components.appstore.trustAppModal.crew_api_note')}</p>
+              <p className="text-muted leading-relaxed">{i18nT(reachesTickedBots(crewApi) ? 'components.appstore.trustAppModal.crew_api_note' : 'components.appstore.trustAppModal.crew_api_note_own')}</p>
             </div>
           )}
           {/* `permissions.workflows`: every workflow the app ships and runs as itself, by id. */}

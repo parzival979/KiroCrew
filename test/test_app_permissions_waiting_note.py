@@ -28,12 +28,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from aiohttp import web
 
-from kiro_crew.apps import browser_recipes, browser_sites
+from kiro_crew.apps import browser_recipes, browser_sites, manager
 from kiro_crew.apps import permissions_waiting_note as note_mod
 from kiro_crew.apps import routes_install
 from kiro_crew.apps.manager import (
@@ -258,7 +259,7 @@ async def test_a_waiting_set_that_only_shrank_keeps_the_stored_note(tmp_path, ap
 
 
 @pytest.mark.asyncio
-async def test_only_what_the_page_offers_for_approval_waits(tmp_path, app_home):
+async def test_only_what_the_page_offers_for_approval_waits(tmp_path, app_home, monkeypatch):
     browser = {"browserSites": [SITE], "browserRecipes": [SKIP_AD]}
     _installed_v1(tmp_path, **browser)
     (recipe,) = browser_recipes.browser_recipe_grant_entries(browser)["browserRecipes"]
@@ -273,8 +274,18 @@ async def test_only_what_the_page_offers_for_approval_waits(tmp_path, app_home):
     assert len(_notes(state)) == 1
     assert note_mod.waiting_permissions(APP) == {"api": [NEW_API]}
 
-    # Approving what the page offers ends the wait, with no new note for the rest.
+    # Approving what the page offers ends the wait, with no new note for the rest, and is
+    # audited as the whole approval it is.
+    audited: list[Any] = []
+    monkeypatch.setattr(
+        manager,
+        "sel",
+        lambda: SimpleNamespace(
+            log_api_access=lambda **row: audited.append((row["operation"], row["outcome"]))
+        ),
+    )
     assert enable_app(APP, grants_consent={"api": [NEW_API]}).ok
+    assert audited == [("grants_approved", "success")]
     assert await note_mod.publish(state, APP) is False
     assert _notes(state) == []
     assert state.dismissed == [f"app-permissions-waiting:{APP}"]

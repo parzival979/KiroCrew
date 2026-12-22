@@ -152,6 +152,9 @@ def test_the_install_summary_lists_the_tools_apart_from_the_scopes() -> None:
     text = format_permissions_summary(manifest)
     assert "without asking you" in text and "fs_read (read files on this computer)" in text
     assert "turns.unattended:" not in text
+    assert "own Bots" not in text
+    manifest.permissions.members = True
+    assert "and in work it gives its own Bots" in format_permissions_summary(manifest)
 
 
 # --- Who holds the entitlement -------------------------------------------------------
@@ -686,11 +689,11 @@ def test_a_turn_cancelled_during_the_reread_records_that_nothing_went(store, app
     reads = {"n": 0}
     real = crew_api_unattended.listed_call
 
-    def second_read_cancelled(grant, event):
+    def second_read_cancelled(grant, event, **kw):
         reads["n"] += 1
         if reads["n"] == 2:
             raise asyncio.CancelledError
-        return real(grant, event)
+        return real(grant, event, **kw)
 
     client = _Client()
     with (
@@ -698,6 +701,24 @@ def test_a_turn_cancelled_during_the_reread_records_that_nothing_went(store, app
         pytest.raises(asyncio.CancelledError),
     ):
         _direct(store, grant_id, client)
+    assert client.sent == 0
+    assert _direct.rows == [("auto_approved", False), ("auto_approve_declined", True)]
+
+
+def test_a_turn_cancelled_while_the_approval_is_taken_back_records_it_once(store, app) -> None:
+    grant_id = _grant(store)
+    real = crew_api_unattended._withdrawn
+
+    async def cancelled_after_the_row(row, meta):
+        await real(row, meta)
+        raise asyncio.CancelledError
+
+    client = _Client()
+    with (
+        patch.object(crew_api_unattended, "_withdrawn", cancelled_after_the_row),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        _direct(store, grant_id, client, app.on.clear)
     assert client.sent == 0
     assert _direct.rows == [("auto_approved", False), ("auto_approve_declined", True)]
 

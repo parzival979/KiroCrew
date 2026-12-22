@@ -6,7 +6,7 @@ import type { AppContributor } from '../types'
 import { isRegistrySourced, type InstalledApp, type RegistryApp, type StagedGrantRows } from '../components/appstore/types'
 import type { BrowserVerb } from '../components/appstore/browserVerbs'
 import type { DesktopCapability } from '../components/appstore/desktopCapabilities'
-import { appDescription, appHighlights, appUseCases, appConfiguration } from '../components/appstore/appManifest'
+import { appDescription, appDisplayName, appHighlights, appUseCases, appConfiguration } from '../components/appstore/appManifest'
 import { memoryAccessLabel, memoryRequested } from '../components/appstore/memoryAccessLabel'
 import SessionApprovalModes from '../components/appstore/SessionApprovalModes'
 import AppAutoUpdateCard from '../components/appstore/AppAutoUpdateCard'
@@ -328,7 +328,7 @@ export default function AppDetailContent({
           </Card>
         )}
 
-        {app.installed && <><AppDetailBotGrants appName={app.name} declared={app.manifest?.permissions?.bots} crewApi={app.manifest?.permissions?.crewApi} /><AppDetailBrowserSites appName={app.name} onChanged={onGrantsChanged} /><AppDetailOwnerCeilings appName={app.name} declared={app.manifest?.ownerCeilings} /><AppDetailUnattendedTools approved={app.crewApiGrant?.approved} /><AppDetailAgentTools appName={app.name} enabled={!!app.enabled} grant={app.agentToolsGrant} onChanged={onGrantsChanged} /></>}
+        {app.installed && <><AppDetailBotGrants appName={app.name} declared={app.manifest?.permissions?.bots} crewApi={app.manifest?.permissions?.crewApi} /><AppDetailBrowserSites appName={app.name} onChanged={onGrantsChanged} /><AppDetailOwnerCeilings appName={app.name} declared={app.manifest?.ownerCeilings} /><AppDetailUnattendedTools appName={app.name} label={appDisplayName(app)} enabled={!!app.enabled} approved={app.crewApiGrant?.approved} revoked={app.crewApiGrant?.revoked} unknown={app.crewApiGrant?.unknown} declared={app.manifest?.permissions} ownBots={app.crewApiGrant?.ownBots} onChanged={onGrantsChanged} /><AppDetailAgentTools appName={app.name} enabled={!!app.enabled} grant={app.agentToolsGrant} onChanged={onGrantsChanged} /></>}
 
         {mcpServers}
 

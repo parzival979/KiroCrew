@@ -1,6 +1,7 @@
 """Switching an installed app on and off.
 
-``enable_app``, ``disable_app``, ``revoke_agent_tools`` and the governance check every
+``enable_app``, ``disable_app``, ``revoke_agent_tools``,
+``revoke_own_bots_unattended`` and the governance check every
 activation passes (``_app_activation_denied``).
 
 Part of the ``kiro_crew.apps.manager`` family: callers and tests reach every name here
@@ -13,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from kiro_crew.apps import protected_app_state
 from kiro_crew.apps.admission import app_admission_denied
@@ -24,12 +25,11 @@ from kiro_crew.apps.manager_records import (
     SESSION_APPROVAL_PENDING_KEY,
     STAGED_GRANT_FAMILIES,
     AppResult,
+    _approved_grants,
     _declared_grant_entries,
-    _effective_approved_grants,
     _import_app_tree_grants,
     _is_sidecar_entry,
     _now_iso,
-    _read_approved_grants,
     _read_installed,
     _session_approval_consent_unrecorded,
     _write_approved_grants,
@@ -260,8 +260,21 @@ def enable_app(
                 error_code="session_approval_consent_required",
             )
 
-    current_grants = _effective_approved_grants(name, meta) if grants_consent is not None else None
-    approve_grants = grants_consent is not None and current_grants is not None
+    current_grants: dict[str, list[str]] | None = None
+    if grants_consent is not None:
+        try:
+            # Strict: the approval is added to this set and the result replaces it, so
+            # a set read as empty would drop everything the owner approved before.
+            current_grants = _approved_grants(name, strict=True)
+        except (OSError, ValueError):
+            logger.warning("Could not read an app's approved set; an approval was not stored")
+            return AppResult(
+                ok=False,
+                name=name,
+                error="the change was not saved; try again",
+                error_code="agent_tools_not_saved",
+            )
+    approve_grants = current_grants is not None
     # A pending record still needs the consent written, even when it reads
     # enabled (one from before the consent marker existed).
     if meta.enabled and not approve_grants and not meta.sessionApprovalConsentPending:
@@ -280,7 +293,6 @@ def enable_app(
             return _enable_without_grant(name, unwritten, _STILL_ON)
         return AppResult(ok=True, name=name, message=f"{name} is already enabled")
 
-    still_staged = False
     approval_saved = False
     if approve_grants and grants_consent is not None and current_grants is not None:
         live = get_app_manifest(name)
@@ -294,17 +306,13 @@ def enable_app(
                 error_code="grants_manifest_unreadable",
             )
         declared = _declared_grant_entries(grant_source(live))
-        # Only what the page offers can still be staged, and only what can list once
-        # approved (a revoked switch included) is taken from the owner (``tool_approval``).
-        offerable = dict(declared)
+        # Only what can list once approved (a revoked switch included) is taken from the
+        # owner (``tool_approval``).
         acceptable = dict(declared)
         if declared.get("agentTools"):
             from kiro_crew.apps import app_agent_tools  # noqa: PLC0415 - facade cycle
 
             tools = app_agent_tools.tool_approval(name, live, live=True)
-            offerable["agentTools"] = (
-                [e for e in declared["agentTools"] if tools.offers(e)] if tools.third_party else []
-            )
             if tools.third_party:
                 acceptable["agentTools"] = [
                     e for e in declared["agentTools"] if e in tools.approvable
@@ -317,15 +325,21 @@ def enable_app(
             kept = list(current_grants[family] if family in current_grants else declared[family])
             kept_set = set(kept)
             kept += [e for e in acceptable[family] if e in shown and e not in kept_set]
-            kept_set.update(kept)
             approved[family] = kept
-            still_staged = still_staged or any(e not in kept_set for e in offerable[family])
-            approval_saved = approval_saved or bool(shown & kept_set)
+            approval_saved = approval_saved or not shown.isdisjoint(kept)
         turned_on = frozenset(
             e.partition("@")[0]
             for e in approved.get("agentTools", ())
             if e not in current_grants.get("agentTools", ())
         )
+        # Deferred: keeps the Crew API grant code off the facade's import path.
+        from kiro_crew.apps.crew_api_grant import OWN_BOTS_ENTRY_PREFIX  # noqa: PLC0415
+
+        turned_on |= {
+            e
+            for e in set(approved.get("crewApi", ())) - set(current_grants.get("crewApi", ()))
+            if e.startswith(OWN_BOTS_ENTRY_PREFIX)
+        }
         try:
             held_snapshot = protected_app_state.owner_held_snapshot(name)
             if turned_on:
@@ -354,6 +368,15 @@ def enable_app(
                 error_code="agent_tools_not_saved",
             )
         meta.approvedGrantsStored = True
+        # Function-local, so this facade owner gains no module name.
+        from kiro_crew.apps.permissions_waiting_note import waiting_entries  # noqa: PLC0415
+
+        try:
+            still_staged = bool(waiting_entries(name, approved, live))
+        except Exception:
+            # The approval is stored; a failed count never claims that nothing is left.
+            logger.warning("could not read what still waits on app %r", name, exc_info=True)
+            still_staged = True
         sel().log_api_access(
             caller="app_enable",
             operation="grants_approved",
@@ -437,43 +460,96 @@ def enable_app(
 def revoke_agent_tools(name: str, entries: list[str]) -> AppResult:
     """Revoke every approved entry for the tool names in *entries*; nothing else changes.
 
-    Only narrows: a name the set does not hold is ignored, and an unreadable set
-    reads as approving nothing (``_read_approved_grants``), so nothing is written.
-    A write that fails is reported, and the stored set is left as it was.
+    Only narrows: a name the set does not hold is ignored. A set that cannot be read
+    and a write that fails are reported, and the stored set is left as it was.
     """
+    names = {e.partition("@")[0] for e in entries}
+
+    def off_name(entry: str) -> str | None:
+        tool = entry.partition("@")[0]
+        return tool if tool in names else None
+
+    return _revoke_approved(
+        name,
+        family="agentTools",
+        off_name=off_name,
+        operation="agent_tools_revoked",
+        unsaved_code="agent_tools_not_saved",
+    )
+
+
+@holds_app_record_locks
+def revoke_own_bots_unattended(name: str) -> AppResult:
+    """Take back every tool *name*'s own Bots run unasked, as :func:`revoke_agent_tools`
+    turns a tool off; the App's own chats and every other approval stay.
+
+    The next call of a running Bot turn asks: each call reads the approved set again.
+    """
+    # Deferred: keeps the Crew API grant code off the facade's import path.
+    from kiro_crew.apps.crew_api_grant import (  # noqa: PLC0415
+        GRANT_FAMILY,
+        OWN_BOTS_ENTRY_PREFIX,
+        after_record_write,
+    )
+
+    result = _revoke_approved(
+        name,
+        family=GRANT_FAMILY,
+        # Each entry by itself: only one the owner had approved can be offered back.
+        off_name=lambda e: e if e.startswith(OWN_BOTS_ENTRY_PREFIX) else None,
+        operation="own_bots_unattended_revoked",
+        unsaved_code="own_bots_not_saved",
+    )
+    meta = _read_installed(name) if result.ok else None
+    if meta is not None:
+        # A grant that held nothing but this ends with it.
+        after_record_write(name, meta.enabled)
+    return result
+
+
+def _revoke_approved(
+    name: str,
+    *,
+    family: str,
+    off_name: Callable[[str], str | None],
+    operation: str,
+    unsaved_code: str,
+) -> AppResult:
+    """Take the approved *family* entries that have an ``off_name`` out of *name*'s set,
+    and keep those names in its revoked list. The caller holds record locks."""
     if not _check_path_safety(name):
         return AppResult(ok=False, name=name, error=f"unsafe app name: {name!r}")
     hold_app_record_lock(name)
     if not _read_installed(name):
         return AppResult(ok=False, name=name, error=f"app {name!r} is not installed")
-    current = _read_approved_grants(name) or {}
-    approved = current.get("agentTools", [])
-    revoked = {e.partition("@")[0] for e in entries}
-    kept = [e for e in approved if e.partition("@")[0] not in revoked]
-    if kept == approved:
-        return AppResult(ok=True, name=name, message="nothing to revoke")
     try:
-        # Keep the name first so an update that changes the tool keeps it off.
+        # Strict: a set that cannot be read now may approve these again once it can.
+        current = _approved_grants(name, strict=True)
+        approved = current.get(family, [])
+        kept = [e for e in approved if off_name(e) is None]
+        if kept == approved:
+            return AppResult(ok=True, name=name, message="nothing to revoke")
+        # Keep the name first so an update that changes the entry keeps it off.
         revoked_snapshot = protected_app_state.revoked_tools_snapshot(name)
         protected_app_state.update_revoked_agent_tools(
-            name, add=frozenset(e.partition("@")[0] for e in approved) & revoked
+            name, add=frozenset(filter(None, map(off_name, approved)))
         )
         try:
-            _write_approved_grants(name, {**current, "agentTools": kept})
+            _write_approved_grants(name, {**current, family: kept})
         except (OSError, ValueError):
             protected_app_state.restore_revoked_tools(name, revoked_snapshot)
             raise
     except (OSError, ValueError):
-        logger.warning("Could not store an app's revoked agent tools")
+        logger.warning("Could not store what an app's owner took back")
         return AppResult(
             ok=False,
             name=name,
             error="the change was not saved; try again",
-            error_code="agent_tools_not_saved",
+            error_code=unsaved_code,
         )
     sel().log_api_access(
         caller="app_enable",
-        operation="agent_tools_revoked",
+        operation=operation,
         outcome="success",
         resources=f"name={name!r} revoked={len(approved) - len(kept)}",
     )

@@ -16,6 +16,12 @@ import type {
 import { knownDesktopCapabilities } from './desktopCapabilities'
 import { knownBrowserVerbs } from './browserVerbs'
 
+/** An unattended tool approved for the work an App gives its own Bots: this, then the
+ * tool. The gateway derives it from an unattended entry of an App that declares
+ * `permissions.members` (`apps/crew_api_grant.py` `OWN_BOTS_ENTRY_PREFIX`); no manifest
+ * writes it, so one can wait with no new version of the App. */
+export const OWN_BOTS_PREFIX = 'turns.unattended.bots:'
+
 /** What the reads below take from an app: the detail page's view and a `GET /api/apps` row both carry it. */
 type StagedGrantSource = StagedGrantRows
   & {
@@ -121,11 +127,18 @@ export function stagedGrantsOf(app: StagedGrantSource | null) {
   // count only while another tool waits.
   const stagedBots = stagedBotScopes(app)
   const ownerStaged = stagedBots.length + stagedBrowserSites.length + stagedKiroOperations.length + stagedHarnessRequirements.length + stagedBrowserRecipes.length + stagedBrowser.length + stagedAgentTools.length
-  const firstApproval = ownerStaged > 0 && ownerStaged === stagedCount + stagedBots.length && !stagedFlag
+  // The gateway's own entries for the Bots' part are no request of the App's version either,
+  // so beside those families they change the button, never who is said to ask.
+  const ownBotsStaged = stagedCrewApi.filter(s => s.startsWith(OWN_BOTS_PREFIX)).length
+  const firstFamilies = ownerStaged > 0 && ownerStaged === stagedCount - ownBotsStaged + stagedBots.length && !stagedFlag
     && ![app?.approvedGrants?.bots, app?.browserSitesGrant?.approved, app?.kiroOperationsGrant?.approved, app?.harnessRequirementsGrant?.approved, app?.browserRecipesGrant?.approved, app?.browserGrant?.approved,
       ...(stagedAgentTools.length ? [app?.agentToolsGrant?.approved, app?.agentToolsGrant?.revoked] : [])].some(a => (a || []).length > 0)
+  const firstApproval = firstFamilies && !ownBotsStaged
+  const firstBesideOwnBots = firstFamilies && ownBotsStaged > 0
+  // Only the gateway's own entries wait: the App's version need not have asked for anything.
+  const onlyOwnBots = ownBotsStaged > 0 && ownBotsStaged === stagedCount && !stagedBots.length && !stagedFlag
   return {
-    stagedApi, stagedEvents, stagedLinkHosts, stagedLinkPatterns, stagedFullUrl,
+    onlyOwnBots, firstBesideOwnBots, stagedApi, stagedEvents, stagedLinkHosts, stagedLinkPatterns, stagedFullUrl,
     stagedMessageActions, declaredMessageActions, stagedOpenHosts, stagedOpenFullUrl,
     stagedComposerActions, stagedSelection, declaredSelectionActions, stagedWorkerAutoApprove, stagedMembers, stagedUnattended, stagedSlack, stagedPods, stagedPullRequests,
     stagedUserSessionReach, stagedDesktopCapabilities, stagedFrameSources, stagedBrowserSites, stagedKiroOperations, stagedHarnessRequirements, stagedGithubCli, stagedCrewApi, stagedAwsCli, stagedWorkflows, stagedHostData, stagedBrowserRecipes, stagedBrowser, stagedAgentTools, hasStagedGrants, firstKiroApproval, firstApproval,

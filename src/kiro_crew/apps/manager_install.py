@@ -38,8 +38,8 @@ from kiro_crew.apps.manager_records import (
     _approved_grants_after_manifest_change,
     _approved_grants_snapshot,
     _card_approved_agent_tools,
-    _consented_grant_entries,
     _effective_approved_grants,
+    _first_approved_grants,
     _held_back_entries,
     _now_iso,
     _pending_session_approval_after_manifest_change,
@@ -587,7 +587,7 @@ def install_app(
         )
     try:
         declared = grant_source(manifest)
-        grants = _consented_grant_entries(declared)
+        grants = _first_approved_grants(name, declared)
         grants["agentTools"] = _card_approved_agent_tools(name, declared, agent_tools_consent)
         # Function-local, so this facade owner gains no module name (``_facade_mirror``).
         from kiro_crew.apps.builtin_owner_held import record_consent
@@ -854,6 +854,10 @@ def update_app(
     )
     grant_widening = _widening_entries(name, approved_grants, grant_source(manifest), tools=tools)
     widened_grants = any(grant_widening.values())
+    # Deferred: keeps the Crew API grant code off the facade's import path.
+    from kiro_crew.apps.crew_api_grant import asked_by_manifest  # noqa: PLC0415
+
+    version_asks = asked_by_manifest(grant_widening)
     if _adoption is not None:
         if not builtin_owned:
             return AppResult(
@@ -922,7 +926,7 @@ def update_app(
         # the owner has not approved, ``ui.frameSources`` and ``contributes`` points
         # included) or turned off (session control it newly reaches) waits for the
         # owner too, named by family, so the field list above is not the only gate.
-        widened += [f for f, entries in grant_widening.items() if entries and f not in widened]
+        widened += [f for f in version_asks if f not in widened]
         if widened_session_approval and "sessionApproval" not in widened:
             widened.append("sessionApproval")
         if widened:
@@ -1245,6 +1249,17 @@ def update_app(
                 " -- review it on the app page and enable again" + startup_notice
             ),
             notice="session_approval_reconsent",
+        )
+    if widened_grants and not version_asks:
+        # The page's banner says the same (``grants_reconsent_notice_own_bots``).
+        return AppResult(
+            ok=True,
+            name=name,
+            message=(
+                f"updated {name} v{old_version} -> v{manifest.version}; "
+                "it needs your OK for a new permission, which stays off until you "
+                "approve it on the app page" + startup_notice
+            ),
         )
     if widened_grants:
         sel().log_api_access(

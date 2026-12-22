@@ -316,11 +316,11 @@ def test_a_pin_adopted_app_row_does_not_reenter_get_app(
     get_app = apps_manager.get_app
     calls = []
 
-    def counted_get_app(name):
+    def counted_get_app(name, **options):
         calls.append(name)
         if len(calls) > 1:
             pytest.fail("app row building reentered get_app")
-        return get_app(name)
+        return get_app(name, **options)
 
     monkeypatch.setattr(apps_manager, "get_app", counted_get_app)
     row = apps_manager.get_app(_APP)
@@ -617,14 +617,26 @@ async def test_self_managed_registry_precomputes_agent_tool_provenance_off_loop(
     def register_on_loop(*args, **kwargs):
         assert threading.get_ident() == loop_thread
         assert kwargs["tools"].third_party is third_party
+        assert kwargs["tools"].revoked == frozenset()
         registered.append(kwargs["name"])
         return register(*args, **kwargs)
 
+    protected_app_state = manager_records.protected_app_state
+    read_revoked = protected_app_state.read_revoked_agent_tools
+    revoked_reads = []
+
+    def read_off_loop(name):
+        assert threading.get_ident() != loop_thread, "revoked list read on the event loop"
+        revoked_reads.append(name)
+        return read_revoked(name)
+
     monkeypatch.setattr(app_agent_tools, "is_third_party", check_provenance)
+    monkeypatch.setattr(protected_app_state, "read_revoked_agent_tools", read_off_loop)
     monkeypatch.setattr(apps_manager, "register_external_app", register_on_loop)
     result = await registry.install_from_registry(_APP)
     assert result["ok"], result
     assert checked == [_APP]
+    assert revoked_reads == [_APP]
     assert registered == [_APP]
     stored = manager_records._effective_approved_grants(_APP, apps_manager._read_installed(_APP))
     assert stored["agentTools"] == []

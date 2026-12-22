@@ -588,8 +588,8 @@ class ToolApproval:
     - ``free``: the entries that list with no grant (an adopted record's ceiling).
     - ``approvable``: the entries that list once approved; empty when the rest of the
       block could never list, so none of it is offered or counted as waiting.
-    - ``revoked``: the tool names the owner turned off, ``None`` when unreadable (then
-      nothing is offered).
+    - ``revoked``: the tool names the owner turned off, with the mark of what they took
+      back from the app's own Bots; ``None`` when unreadable (then nothing is offered).
     """
 
     def __init__(self, name: str, manifest: Any, repository: str | None, live: bool) -> None:
@@ -652,8 +652,10 @@ class ToolApproval:
 
     def resolve(self) -> ToolApproval:
         """Read every field now, so a later reader reads no provenance."""
+        # Of every app: what the owner took back from its own Bots is in this list too.
+        _ = self.revoked
         if self.third_party:
-            _ = (self.free, self.approvable, self.revoked)
+            _ = (self.free, self.approvable)
         return self
 
 

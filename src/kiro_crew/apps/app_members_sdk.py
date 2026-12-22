@@ -253,6 +253,27 @@ def _own_rows(cfg: Any, app_name: str) -> list[tuple[str, Any]]:
     ]
 
 
+def own_bot_labels(app_name: str) -> list[str] | None:
+    """The app's own Bots as the owner knows them, in roster order, or None when the roster
+    cannot be read. Blocking.
+
+    Not judged by the grant: the owner reads it on the app's page while deciding what the
+    grant allows. The rows are the ones each call reads (:func:`_own_rows`), so a Bot the
+    app makes later is the app's own from its first turn.
+    """
+    try:
+        if app_name in _core_sources():
+            # It reaches no Bot (:func:`grant_refusal`).
+            return []
+        cfg = _load_roster()
+    except Exception:  # noqa: BLE001 - what cannot be read is said, never shown as none
+        logger.warning("an app's own Bots could not be read for its page")
+        return None
+    return [
+        m.display_name or m.name for m in (_as_member(*row) for row in _own_rows(cfg, app_name))
+    ]
+
+
 def _as_member(name: str, agent: Any) -> AppMember:
     """*agent* as the app reads it: free text masked as the roster and ``/v1/crew/bots`` mask it."""
     from kiro_crew.dashboard.handlers.agents import _roster_mask

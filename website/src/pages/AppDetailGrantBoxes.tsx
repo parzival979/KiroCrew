@@ -14,7 +14,7 @@ import { recipeLine } from '../components/appstore/browserRecipes'
 import { BrowserRecipeList, type BrowserRecipeItem } from '../components/appstore/BrowserRecipeList'
 import type { AgentToolGrant } from '../components/appstore/agentTools'
 // The App page's Crew API rows use the trust prompt's plain scope lines.
-export { CrewApiScopeList, crewApiScopeLine } from '../components/appstore/crewApiScopes'
+export { crewApiScopeLine, runsToolsUnasked } from '../components/appstore/crewApiScopes'
 
 export { browserVerbLine, knownBrowserVerbs, knownDesktopCapabilities }
 export { default as AppDetailAgentTools } from './AppDetailAgentTools'
@@ -487,13 +487,15 @@ export function BrowserRecipesBox({ grant, appName, enabled, onChanged }: {
   )
 }
 
-/** The approval notice's last line. Approved agent tools get their own switches on the app page, so with tools held back it names those, not disabling the app. */
-export function GrantsReconsentUndo({ agentTools, name }: { agentTools: boolean; name: string }) {
+/** The approval notice's last line. Approved agent tools get their own switches on the app page, so with tools held back it names those, not disabling the app. *ownBots*: part of it is for the app's own Bots, which can be taken back alone. */
+export function GrantsReconsentUndo({ agentTools, ownBots, name }: { agentTools: boolean; ownBots: boolean; name: string }) {
+  const where = { button: i18nT('pages.appDetailPage.own_bots_take_back'), card: i18nT('pages.appDetailPage.unattended_title') }
   return (
     <span className="text-[13px] text-muted" data-testid="grants-reconsent-undo">
       {agentTools
         ? i18nT('pages.appDetailPage.grants_reconsent_undo_agent_tools')
         : i18nT('pages.appDetailPage.grants_reconsent_undo', { name })}
+      {ownBots && <span className="block">{i18nT('pages.appDetailPage.grants_reconsent_undo_own_bots_part', where)}</span>}
     </span>
   )
 }

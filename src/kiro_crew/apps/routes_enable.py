@@ -39,6 +39,7 @@ from kiro_crew.apps.manager import (
     enable_app,
     get_app,
     revoke_agent_tools,
+    revoke_own_bots_unattended,
 )
 from kiro_crew.apps.manifest import Dependencies
 from kiro_crew.apps.point_grants import point_grant_families
@@ -223,6 +224,31 @@ async def _revoke_agent_tools(request: web.Request, name: str, raw: Any) -> web.
     return web.json_response(result.to_dict())
 
 
+async def _revoke_own_bots(name: str, raw: Any) -> web.Response:
+    """``ownBotsUnattendedRevoke``: a dashboard user takes back what the app's own Bots run
+    unasked (``revoke_own_bots_unattended``), behind the gates of ``_revoke_agent_tools``."""
+    if raw is not True:
+        return web.json_response(
+            {
+                "error": "ownBotsUnattendedRevoke must be true",
+                "code": "invalid_own_bots_revoke",
+            },
+            status=400,
+        )
+    async with app_lifecycle_lock(name):
+        result = await asyncio.to_thread(revoke_own_bots_unattended, name)
+    if not result.ok:
+        unsaved = result.error_code == "own_bots_not_saved"
+        return web.json_response(
+            {
+                "error": result.error,
+                "code": result.error_code if unsaved else "own_bots_revoke_failed",
+            },
+            status=500 if unsaved else 400,
+        )
+    return web.json_response(result.to_dict())
+
+
 async def handle_enable_app(request: web.Request) -> web.Response:
     """POST /api/apps/{name}/enable — enable an app.
 
@@ -299,6 +325,8 @@ async def handle_enable_app(request: web.Request) -> web.Response:
     if "agentToolsRevoke" in body:
         # The app page's switch: it only narrows, and does nothing else on this route.
         return await _revoke_agent_tools(request, name, body["agentToolsRevoke"])
+    if "ownBotsUnattendedRevoke" in body:
+        return await _revoke_own_bots(name, body["ownBotsUnattendedRevoke"])
     session_approval_consent = body.get("sessionApprovalConsent") is True
     # Whether the disclosure the owner confirmed named member threads. Consent
     # covers only what was shown, so it travels with the request rather than

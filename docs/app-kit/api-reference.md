@@ -3302,9 +3302,15 @@ for each turn and ending when the turn ends; turns for one Bot run one at a time
 session cannot start other work: it has no session control, sub-agent, task, workflow,
 monitor, webhook or scheduling tool, so do the work in the turn. Each tool call is judged
 under your app, the Bot's name and the agent it runs, the strictest answer holding, and a
-call nothing approves asks the person. Your text is the whole prompt, so put the Bot's role
-in it. A Bot whose worker runs on a harness that cannot hold those tools off runs no turn
-(`harness_unsupported`).
+call nothing approves asks the person. From level 105, a call on your App's own
+`turns.unattended` list ([`permissions.crewApi`](manifest-reference.md), the tools the
+owner approved at install) runs without asking once the owner approved it for work you give
+your own Bots, which an install shows and approves and an App installed earlier waits for on
+its page. It runs with the same checks a Crew API turn of
+your App's grant uses: the owner turning your App off, pausing or revoking its Crew API
+access, or taking your Bots' part back on its page stops it on the next call. Your text is the whole prompt, so
+put the Bot's role in it. A Bot whose worker runs on a harness that cannot hold those tools
+off runs no turn (`harness_unsupported`).
 
 From level 63, `create(..., agent="<your agent's name>")` makes the Bot on one of your own
 agents, by the `name` its spec in `agents/` declares: the Bot is made as above and then

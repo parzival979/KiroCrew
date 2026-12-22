@@ -374,21 +374,35 @@ def _revoked_tools_lock(app_name: str) -> contextlib.AbstractContextManager[None
     return _exclusive_lock(_record_path(APP_GRANTS_KIND, app_name, ".agent-tools-revoked.lock"))
 
 
-def read_revoked_agent_tools(app_name: str) -> frozenset[str]:
-    """The ``agentTools`` tool names the owner turned off on the app's page.
+def _read_revoked_rows(app_name: str) -> tuple[frozenset[str], list[object]]:
+    """The names in *app_name*'s revoked list, and each row that is no name, verbatim.
 
-    Kept by name, beside the approved set, so a revoked tool stays off when an update
-    changes its entry, until the owner turns it on. Raises ``OSError``/``ValueError``
-    when the record cannot be read, so a caller that approves from it fails closed.
+    Raises ``OSError``/``ValueError`` when the record as a whole cannot be read.
     """
     try:
         data = json.loads(_revoked_tools_path(app_name).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return frozenset()
-    names = data.get("revoked") if isinstance(data, dict) else None
-    if not isinstance(names, list):
+        return frozenset(), []
+    rows = data.get("revoked") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
         raise ValueError("an app's revoked agent tools record is not a list")
-    return frozenset(n for n in names if isinstance(n, str) and n)
+    unreadable = [row for row in rows if not (isinstance(row, str) and row)]
+    return frozenset(row for row in rows if isinstance(row, str) and row), unreadable
+
+
+def read_revoked_agent_tools(app_name: str) -> frozenset[str]:
+    """The ``agentTools`` tool names the owner turned off on the app's page, and each
+    ``crew_api_grant.OWN_BOTS_ENTRY_PREFIX`` entry they took back from its Bots.
+
+    Kept by name, beside the approved set, so a revoked tool stays off when an update
+    changes its entry, until the owner turns it on. Raises ``OSError``/``ValueError``
+    when the record, or one row of it, cannot be read: that row may name any tool, so a
+    caller that approves from the list fails closed.
+    """
+    names, unreadable = _read_revoked_rows(app_name)
+    if unreadable:
+        raise ValueError("an app's revoked agent tools record has a row that is not a name")
+    return names
 
 
 def revoked_agent_tools_or_none(app_name: str) -> frozenset[str] | None:
@@ -409,17 +423,23 @@ def update_revoked_agent_tools(
 ) -> None:
     """Add and remove names in *app_name*'s revoked list, under one lock.
 
-    Only the owner's revoke and the owner's turn-on call this. Raises
-    ``OSError``/``ValueError`` when the record cannot be read or written.
+    Only the owner's revoke and the owner's turn-on call this. A row that is no name is
+    written back verbatim, so it never stops the owner's revoke and never goes missing;
+    it does stop a turn-on, since what is off is then not known. Raises
+    ``OSError``/``ValueError``, with the record as it was, then and when the record as a
+    whole cannot be read, or cannot be written.
     """
     path = _revoked_tools_path(app_name)
     with _revoked_tools_lock(app_name):
-        names = (read_revoked_agent_tools(app_name) | add) - remove
-        if not names:
+        stored, unreadable = _read_revoked_rows(app_name)
+        if remove and unreadable:
+            raise ValueError("an app's revoked agent tools record has a row that is not a name")
+        names = (stored | add) - remove
+        if not names and not unreadable:
             path.unlink(missing_ok=True)
             return
         mkdirs_owner_only(path.parent)
-        atomic_write(path, json.dumps({"revoked": sorted(names)}) + "\n")
+        atomic_write(path, json.dumps({"revoked": [*sorted(names), *unreadable]}) + "\n")
 
 
 def _read_revoked_text(app_name: str) -> str | None:

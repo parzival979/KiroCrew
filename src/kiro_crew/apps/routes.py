@@ -91,6 +91,7 @@ from kiro_crew.apps.manager import (
     register_external_app,
     resolve_mcp_backend_url,
     revoke_agent_tools,
+    revoke_own_bots_unattended,
     trust_grant_removal_blocked,
     uninstall_app,
     update_app,
@@ -448,6 +449,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _next_app_state_seq,
         _notify_builtin_service,
         _revoke_agent_tools,
+        _revoke_own_bots,
         _stop_crew_api_turns,
         _sync_builtin_config,
     )
