@@ -271,6 +271,8 @@ def _linked_kiro_hook_files(
     walk: Callable[[str], list[str]],
     replaceable: Callable[[str], bool],
     is_scanned: Callable[[str], bool] | None = lambda name: name.endswith((".json", ".sh")),
+    *,
+    refuse_hard_links: bool = False,
 ) -> tuple[list[str], list[str], list[str]]:
     """The names outside the hooks *folders* that a hook file in them reaches by a link.
 
@@ -317,13 +319,32 @@ def _linked_kiro_hook_files(
       each one, and the namespace launcher pins each link itself without following it.
       That launcher seals only a file that exists, so there a missing target can still
       be created (a known limit).
-    * A hook file, or the file a hook link reaches, with a second hard link is logged:
-      its other name cannot be found to seal, so it stays writable (a known limit).
+    * A hook file, or the file a hook link reaches, with a second hard link is logged by
+      default: its other name cannot be found to seal, so it stays writable. On Linux,
+      callers can set *refuse_hard_links* to refuse the spawn instead when the sandboxed
+      user could write the file (it owns it, or a group or other write bit is set). A
+      file no name of which it can write, such as a root-owned system binary, is logged.
 
-    Never raises: a name that cannot be read is left to the readers.
+    Raises :class:`SandboxCeilingUnsealable` for such a hard-linked regular file on Linux
+    when *refuse_hard_links* is true. A name that cannot be read is left to the readers.
     """
     # Call-time import, so the facade's census of this module's names is unchanged.
     from kiro_crew.project_mcp_files import _sealable
+
+    def a_second_name_could_write(path: str, info: os.stat_result) -> bool:
+        # The danger is a name that can WRITE the file: the sandboxed user owns it, or a
+        # group or other write bit is set. Read from the opened file; a file that cannot
+        # be opened is judged from *info*, so a failed open never lets it through.
+        with contextlib.suppress(OSError):
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                info = os.fstat(fd)
+            finally:
+                os.close(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink < 2:
+            return False
+        writable_bits = stat.S_IWGRP | stat.S_IWOTH
+        return info.st_uid == platform_compat.effective_uid() or bool(info.st_mode & writable_bits)
 
     def end_warning(path: str) -> str:
         # Why the chain of the link *path* cannot be sealed as a file, as the kernel
@@ -430,6 +451,17 @@ def _linked_kiro_hook_files(
                     path = resolved
                     info = os.stat(resolved) if os.path.exists(resolved) else info
                 if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                    if (
+                        refuse_hard_links
+                        and platform_compat.IS_LINUX
+                        and a_second_name_could_write(path, info)
+                    ):
+                        raise SandboxCeilingUnsealable(
+                            f"{safe_terminal_line(path)} has another hard link, so a "
+                            "sandboxed process could change it through its other hard link. "
+                            "Replace the hard link with a regular copy of its own (copy it to "
+                            "a new name and move that over it). Refusing the spawn."
+                        )
                     _warn_link_once(
                         "%s has another hard link; it stays writable through that name",
                         path,

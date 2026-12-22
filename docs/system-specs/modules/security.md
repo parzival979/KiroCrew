@@ -376,11 +376,16 @@ redirects the hook. The
 written spelling of a link is dropped only
 when it resolves elsewhere, as a `..` after a link does, since the kernel resolves the `..` after
 the links before it; a relative link (`ln -sr`, stow) keeps it, so its links stay pinned. A hook
-file, or the file a hook link reaches, with a second hard link is logged as well: its other
-name cannot be found to seal, so it stays writable through that name. A chain past the
+file, or the file a hook link reaches, with a second hard link refuses the spawn on
+Linux when the sandboxed user could write it (it owns the file, or a group or other write
+bit is set, read from the opened file): the error names the file and tells the operator to
+replace the hard link with a regular copy of its own. A hard-linked file no name of which
+it can write, such as a root-owned system binary, is only logged. macOS still logs it
+because the other name cannot be found to seal and stays writable through that name;
+Windows has no OS sandbox. An agent spec in the agents tree still only logs the warning. A chain past the
 kernel's 40-link limit is logged and seals no file, since the Linux seal would refuse the spawn
 on it; its links stay guarded. One too long for `os.path.realpath` to follow is logged and adds
-nothing. None of these refuses a spawn.
+nothing. None of these remaining link-chain cases refuses a spawn.
 
 The kiro agents tree (`sandbox_tiers._resolved_kiro_agents_targets`) has the same gap and
 the same scan: kiro-cli and KAS both follow an agent spec that links out of the folder (a

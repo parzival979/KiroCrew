@@ -801,10 +801,15 @@ writable). Every existing file in that folder becomes read-only in the sandbox, 
 file can be added to it, so link a folder that holds only hook scripts, not a whole
 repository or your project. A folder link to a folder that holds a hooks folder or Kiro
 Crew's data folder, such as your home, or to a shared folder such as `/tmp`, is logged
-and nothing in it is sealed. A hook file with a second hard link elsewhere stays writable through that other name,
-and Kiro Crew logs a warning naming it; keep one name per hook file. The same holds
-for an agent spec (`*.json`, `*.md`) directly in `~/.kiro/agents` that links to a file elsewhere.
-Agents still read the files. You edit them as before, outside a chat. A hook
+and nothing in it is sealed. On Linux, a hook file with a second hard link elsewhere
+refuses the spawn when you could write it; the error names the file and tells you to
+replace the hard link with a regular copy of its own. A hard-linked file you cannot write,
+such as a system program owned by root, is only logged. On macOS, Kiro Crew only logs a
+warning and the file stays writable through the other name. Windows has no OS sandbox, so
+nothing is sealed there. An agent spec (`*.json`, `*.md`) directly in `~/.kiro/agents`
+that links to a file elsewhere has that file sealed the same way; one with a second hard
+link is still only logged. Agents still read the files.
+You edit them as before, outside a chat. A hook
 script runs in the sandbox too, so one that writes a file of its own (a log,
 a state file) must write it somewhere else.
 

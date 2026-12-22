@@ -444,7 +444,10 @@ def _live_plan_host(
         return _caller_can_rename(link, -1 if owner_uid is None else owner_uid)
 
     def through_folder_links(
-        walked: tuple[list[str], list[str], list[str]], keep: Callable[[str], bool]
+        walked: tuple[list[str], list[str], list[str]],
+        keep: Callable[[str], bool],
+        *,
+        refuse_hard_links: bool = False,
     ) -> tuple[list[str], list[str], list[str]]:
         # What the folders a ``link_folder_walk`` returns reach by a link: each folder a
         # folder link reaches, sealed whole, each file a link reaches outside them that
@@ -453,7 +456,11 @@ def _live_plan_host(
         folders, linked, dir_links = walked
         trees = [*folders, *linked]
         files, file_links, way = _linked_kiro_hook_files(
-            trees, _resolution_entries, replaceable, is_scanned=None
+            trees,
+            _resolution_entries,
+            replaceable,
+            is_scanned=None,
+            refuse_hard_links=refuse_hard_links,
         )
         # A folder link's own chain (``user -> ~/current -> ~/dotfiles/units``): each link
         # and folder on its way outside the sealed trees is guarded, so none can be
@@ -500,7 +507,9 @@ def _live_plan_host(
         return False
 
     hook_files, hook_links, hook_way_folders = through_folder_links(
-        link_folder_walk(hook_roots, hook_folder_sealable), lambda _name: True
+        link_folder_walk(hook_roots, hook_folder_sealable),
+        lambda _name: True,
+        refuse_hard_links=True,
     )
     spec_files, spec_links, spec_way_folders = _linked_kiro_hook_files(
         _resolved_kiro_agents_targets(),
