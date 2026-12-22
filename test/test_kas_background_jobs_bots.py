@@ -354,6 +354,70 @@ async def test_a_call_the_bot_runs_without_a_card_still_runs_in_its_wake_turn(
     assert all(args[1] != dash_bt.WAKE_DECLINE_NOTICE for args in posted)
 
 
+@pytest.mark.parametrize(
+    ("start", "marked"),
+    [
+        ("wake", 1),
+        ("typed", 2),
+        ("other", 1),
+        ("api", 1),
+        ("channel", 1),
+        ("recovery", 1),
+    ],
+)
+@pytest.mark.asyncio
+async def test_only_a_persons_own_send_marks_the_gate_call_as_typed(
+    tmp_path, monkeypatch, _jobs_on, start, marked
+):
+    """A person's own send marks the gate's call as a typed turn's (2), where the Windows
+    share test reads what a shell's expansions produce; a job's wake turn, whose card is
+    declined unasked, a turn no person typed, an API caller's message, a linked channel's
+    message and a continue the runner writes have an approver as on main (1)."""
+    from kiro_crew import hooks
+
+    wake = start == "wake"
+    state, client, slot = _bot_thread(tmp_path, ToolHookResult.auto_approve(), agent_turn=wake)
+    _kas_jobs_session(monkeypatch)
+    seen: list[object] = []
+
+    def _gate(*_args, **_kwargs):
+        seen.append(hooks._APPROVER_PRESENT.get())
+        return ToolHookResult.auto_approve()
+
+    state.context_builder.hooks.on_tool_call.side_effect = _gate
+    stream = MagicMock(
+        side_effect=lambda *a, **kw: _async_events(
+            [_permission_event(title="read log"), _complete_event()]
+        )
+    )
+    if wake:
+        client.stream_unsolicited = stream
+    else:
+        client.stream = stream
+
+    async def _turn() -> None:
+        if wake:
+            await _run(state, slot, agent_started=True)
+            return
+        await _run_chat(
+            state,
+            slot,
+            "run the build",
+            _directive_user_origin=start != "other",
+            _message_is_typed=start != "api",
+            _directive_channel_origin=start == "channel",
+            _synthetic_recovery_turn=start == "recovery",
+        )
+        if slot.task:
+            await slot.task
+
+    with _patch_stats(), patch("kiro_crew.dashboard.chat_runner.sel"):
+        await asyncio.wait_for(_turn(), timeout=60)
+
+    # The turn's first call; an empty reply's retry is a turn of its own, typed by nobody.
+    assert seen and (type(seen[0]), seen[0]) == (int, marked) and set(seen) <= {marked, 1}
+
+
 @pytest.mark.asyncio
 async def test_a_typed_turn_in_a_bots_thread_with_jobs_still_asks_its_card(
     tmp_path, monkeypatch, _jobs_on

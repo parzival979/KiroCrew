@@ -117,6 +117,12 @@ READERS: dict[str, Reader] = {
         0,
         "reads the user segments `_segment_user_span` made, and a turn marked injected " "has none",
     ),
+    "src/kiro_crew/dashboard/chat_turn/tool_approval.py::_typed_card": Reader(
+        {"_message_is_typed": 1},
+        0,
+        "reads it so an API caller's message is no typed turn; the mark only lets the "
+        "share test ask a person more, and grants nothing",
+    ),
     "src/kiro_crew/dashboard/chat_turn/prompt_assembly.py::_turn_build_prompt": Reader(
         {"SOURCE_USER": 1, "_jev_route_text": 2, "user_typed_len": 2, "user_typed_message": 1},
         0,

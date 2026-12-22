@@ -218,7 +218,8 @@ _NEW_OWNER_DEFS: dict[str, tuple[str, ...]] = {
     "windows_paths": tuple("""
         share_read_needs_card reads_unfamiliar_share share_read_asks _command_words
         _share_text _unc_folder_holds _share_of _mapped_shares _mapped_drives
-        unc_root_refused
+        unc_root_refused shell_word_needs_card _resolved_word _produced _expansion
+        _variable _name_run _agent_env _single_quoted _quoted_dollars_literal _word_forms
         """.split()),
     "search_targets": ("_search_deny_targets",),
 }

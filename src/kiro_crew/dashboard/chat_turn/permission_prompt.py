@@ -110,9 +110,11 @@ if TYPE_CHECKING:
     from kiro_crew.dashboard.chat_turn.recipient import slack_approval_withheld
     from kiro_crew.dashboard.chat_turn.tool_approval import (
         _audit_approve_refused,
+        _born_declined,
         _deny_waiver_kwargs,
         _pre_tool_hooks_should_block,
         _refuse_overridden_call,
+        _typed_card,
     )
     from kiro_crew.dashboard.chat_turn.tool_rows import _tool_meta
     from kiro_crew.dashboard.chat_turn.turn_ledgers import _wt_note_approved
@@ -284,7 +286,10 @@ async def _on_permission_prompt(
             if is_read_only_bash(cmd)
             and not command_invokes_git(cmd)
             and not await asyncio.to_thread(
-                reads_unfamiliar_share, cmd, project_dir=getattr(event, "session_cwd", "") or ""
+                reads_unfamiliar_share,
+                cmd,
+                project_dir=getattr(event, "session_cwd", "") or "",
+                typed=_typed_card(turn, slot, session_key),
             )
             else ""
         )
@@ -507,7 +512,7 @@ async def _on_permission_prompt(
     # A job's wake turn in a Bot's chat asks nobody: its card is born declined, so it
     # is not mirrored, relayed or waited on, and the decline is named below.
     _wake_unasked = _bg_tasks.wake_asks_nobody(turn, slot)
-    if tool_approval_timeout_secs() <= 0 or _desktop_declined or _wake_unasked:
+    if _born_declined(turn, slot, session_key):  # as the gate's typed mark reads it
         perm_meta["resolved"] = "rejected"
     else:
         # Only a card someone can still answer gets the held notices.

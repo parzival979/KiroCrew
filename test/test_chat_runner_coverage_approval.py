@@ -10,6 +10,7 @@ shared builders are in ``chat_runner_coverage_helpers.py``.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import ntpath
 import os
@@ -891,6 +892,44 @@ class TestRunChatAutoApproveRungs:
         client.approve_tool.assert_not_awaited()
         cards = [json.loads(m["cls"]) for m in slot.messages if m.get("role") == "permission"]
         assert cards and all(not card.get("is_read_only") for card in cards), cards
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("origin", [True, False])
+    async def test_trust_reads_reads_what_the_shell_produces_only_in_a_typed_turn(
+        self, tmp_path, monkeypatch, origin
+    ):
+        """Trust-reads judges a Windows share read as the gate does: in a turn the person
+        typed (their own send) with the text the shell's expansions produce, in any other
+        turn as written, as on main (``reads_unfamiliar_share(..., typed=...)``)."""
+        seen: list[object] = []
+        to_thread = asyncio.to_thread
+
+        async def _off_loop(func, *args, **kwargs):
+            # Both readers hand the share test to a worker thread; record its mark there.
+            if getattr(func, "__name__", "") == "reads_unfamiliar_share":
+                seen.append(kwargs.get("typed"))
+                return False
+            return await to_thread(func, *args, **kwargs)
+
+        monkeypatch.setattr(asyncio, "to_thread", _off_loop)
+        state, client = _runner_state(tmp_path)
+        slot = _slot()
+        slot._trust_reads = True
+        _set_stream(
+            client,
+            [_permission(tool_input=json.dumps({"command": "cat notes.txt"})), _complete()],
+        )
+        slot._empty_response_retries = 2
+        with (
+            patch.object(chat_runner, "sel") as mock_sel,
+            patch.object(chat_runner, "tool_approval_timeout_secs", return_value=600.0),
+        ):
+            mock_sel.return_value = MagicMock()
+            await chat_runner._run_chat(state, slot, "hello", _directive_user_origin=origin)
+        await _settle(slot)
+
+        client.approve_tool.assert_awaited()
+        assert seen and set(seen) == {origin}
 
     # ── Reads mode and Kiro Crew's own read-only MCP tools ───────────────────
 

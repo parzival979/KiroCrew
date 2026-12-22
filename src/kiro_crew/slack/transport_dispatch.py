@@ -31,6 +31,7 @@ from kiro_crew.dashboard.chat_utils import (
     mint_options_token,
     remember_slack_options,
 )
+from kiro_crew.dashboard.turn_dispatch import tool_approval_timeout_secs
 from kiro_crew.executors import (
     TURN_BUILD_ADMISSION_TIMEOUT_SECS,
     EmbedAdmissionTimeout,
@@ -76,6 +77,7 @@ from kiro_crew.slack.channel_policy import channel_refusal
 from kiro_crew.slack.code_channels import joined as joined_code_channel
 from kiro_crew.slack.format import escape_mrkdwn
 from kiro_crew.slack.handler import (
+    _APPROVAL_TIMEOUT,
     _get_default_agent,
     _hydrate_conv_flags,
     _hydrate_conv_header,
@@ -1321,6 +1323,10 @@ async def handle_message_transport(
             hook_agent=str(_alloc.get("agent") or ""),
             is_new_session=is_new,
         )
+        # A person's thread message (not another agent's) whose prompt waits, as the native
+        # handler judges it: the gate reads its calls as a typed turn's (``approver_present``).
+        _wait = _APPROVAL_TIMEOUT if _APPROVAL_TIMEOUT is not None else tool_approval_timeout_secs()
+        driver.typed_turn = not from_trusted_bot and _wait > 0
         # The thread's owner as of the moment the turn starts producing output.
         # A dashboard link landing during the run moves the conversation to a
         # different session, which makes any control this turn posts stale the

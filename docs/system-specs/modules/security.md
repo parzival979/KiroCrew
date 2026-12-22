@@ -6235,8 +6235,9 @@ relative one joined to the session's directory (`spec_write_cwd`); a relative
 target with no absolute session directory, or inside a chain, where a `cd` moves
 the directory the shell opens it in, keeps the prompt. So does a redirect file
 that names a network share the `read-only` row would leave to the card
-(`hooks.share_read_needs_card`, see *Windows reads of an unfamiliar network share ask*):
-only where a person can answer, with that row's exemptions. A redirect is not held to
+(`hooks.share_read_needs_card`, and in a turn a person typed also the text its expansions
+produce, `hooks.shell_word_needs_card`, see *Windows reads of an unfamiliar network share
+ask*): only where a person can answer, with that row's exemptions. A redirect is not held to
 `allowedPaths`, as kiro-cli does not hold it. kiro-cli 3.3.0's v2 engine asks
 for every redirect to a file; this row reads the v3 engine KAS runs.
 A chain is the one composed shape that can be granted
@@ -7334,7 +7335,31 @@ pieces count as one word and cmd.exe's plain `'` is read too; a backtick escape 
 not followed, since `is_read_only_bash` accepts no line with a backtick; and the
 path after a PowerShell `FileSystem::` prefix and an option's value after `-Name:`
 (PowerShell's en, em and bar dashes too), `/x:` or `=` or glued to a one-dash
-option letter (`-f//host/share/x`) count as words),
+option letter (`-f//host/share/x`) count as words; in a turn a person typed (below),
+each word also counts as the text the shell's expansions produce, the words of bash's
+reading as bash produces them, the others as PowerShell and as cmd.exe do, and the whole
+line as cmd.exe does before it splits it, pairing from left to right each `%` or `!` with
+the next of the same character; each shell expands only its own syntax (cmd.exe `%NAME%` and `!NAME!`, PowerShell
+and bash `$`) and keeps another shell's as written. A variable the agent's shell gets
+gives its value: the gateway's own environment less the names the agent environment
+scrub removes from an agent child, PowerShell's `$env:NAME` and cmd.exe's names in any
+case, bash's bare `$NAME` only in upper case; PowerShell's `$HOME` and `$PWD` are the
+home folder and `.`, Git Bash's `$HOME`, `$PWD` (the session's folder), `$TMP`, `$TEMP`
+and `$TMPDIR` the POSIX form `/c/...`, and bash's `$IFS` its default blanks. An operator
+on a variable it gets (a `${...}` trim, slice or replace, cmd.exe's `%NAME:~n,m%` and
+`%NAME:a=b%`, a PowerShell index or call) gives the whole value, and a PowerShell member
+the value with the text after it; a variable it does not get, any operator or member on
+one, `$(...)`, `$_` and bash's special parameters give empty text. bash's default
+(`${NAME:-text}`) gives its own text where the variable is unset, and its alternate
+(`${NAME:+text}`) where it is set. bash and cmd.exe split what an expansion outside
+`"..."` produces at its blanks; a produced text with a `"` in it is also read as a
+program's parser may split it; a `$` that both PowerShell and bash read inside a `'...'`
+span that closes before any line break or `#` stays as written. An expansion the gate
+cannot read never asks by itself, so `head -n ${N:-5} a.txt`, `cat ${f%.txt}.md`,
+`echo %DATE:~0,4%`, `Get-Content $_.FullName` and `cat src/$x//b/c` keep the approval;
+the text one line's expansions make is read up to 80 KiB (`hooks._SHARE_TEXT_BUDGET`, four
+times the longest line the gate scans), and a line whose expansions make more asks, so one
+gate call stays short and small however often a line repeats a long value),
 kiro-cli's file-read and search proofs, and the kind allow-list with its
 kind-absent title fallback (any `target_paths` entry; a truncated scan is judged
 by the paths it found). A share is `\\host\share`, with a host and a share
@@ -7350,7 +7375,11 @@ one; any other name under `GLOBALROOT\` asks like a share, since no string can p
 it, as does a namespace path with an empty, `.`, `..` or dot- or space-ended part
 (Windows rewrites those parts of a `\\.\` path before opening it, so
 `\\.\pipe\..\UNC\host\share` opens the share). A run of separators in a UNC path
-counts as one.
+counts as one. In a turn a person typed, a read tool's path (not a shell word) that names
+a host alone (`\\host`, `//host/`, `\\?\UNC\host`) asks too, since listing it signs in to
+the host, unless it is a WSL host or the host of the user's home folder, of the session's
+own folder or of a share a drive letter is mapped to; a shell word keeps the share rule
+(`\\s` is a regex escape in a search pattern).
 These places keep
 the auto-approval: a folder under `unc_probe_allowed`'s roots; a WSL distro's own
 files (`\\wsl.localhost\<distro>`, `\\wsl$\<distro>`); the user's home folder
@@ -7366,15 +7395,33 @@ card-free after the gate asks apply the same test: the dashboard's Reads mode an
 the card's `is_read_only` flag (so the card offers no Reads grant that would not
 cover the call), a KAS workflow step's Reads mode, and the CLI `--approval reads`
 mode; the `spec-builtin-grant` row asks it of each file a granted command's
-redirect opens. A cron job that reads such a share waits on its approval. With nobody to ask,
+redirect opens. A cron job that reads such a share waits on its approval. A turn a
+person typed is one the dashboard's own send starts (`_directive_user_origin`, with no
+other actor, not a channel's message, an API caller's or text the runner writes) whose
+card is not born declined (no approval time left, a stopped desktop run, a Bot's job
+wake), or one a person's channel thread message starts (not another agent's) whose
+prompt waits, on the native thread handler and on its transport path (the turn driver's
+`typed_turn`) (`approver_present(typed=True)`); there the gate, the dashboard's Reads
+mode and the card's `is_read_only` flag also read the produced text, and the gate a read
+tool's host alone. Every other turn with an approver, named here or not (a sub-agent's
+or a task's, a background turn's, a held or a job wake, a delivered result, a workflow's
+follow-up, a continue after a usage limit, another agent's message, a message on another
+messaging channel or an API caller's), judges a read as written, as before.
+With nobody to ask,
 where a withheld approval is a refusal, nothing changes: a gate call outside
 `approver_present` (a webhook turn, a headless task, a background turn with no
 approver, a channel turn outside `interactive` mode or whose user gets no
 buttons), `classifier_only` (the side chat's
 `READ_ONLY`), `defer_reads_to_approver` (heartbeat), `REJECT_ALL` and the deny rows
 that consult `_command_is_read_only` give the verdicts they gave before.
-Residuals: a share named through an expansion (`%VAR%`, `$env:X`, `$var`) or
-through a device-namespace name a driver links to a redirector is not followed; an approved card still opens the share; and the OS controls (blocking
+Residuals: outside a turn a person typed, a share named through an expansion (`%VAR%`,
+`$env:X`, `$var`) is not followed; in one, a variable is judged by the value the gateway's
+environment holds, so a value set on an earlier line or by an earlier command (`$_` too)
+reads as empty, and text a command, a method or an operator computes from a set value (a
+substring of one, `$(...)`) is not followed, while cmd.exe's pairing of `%` and `!`
+across the line only adds a card; a shell word that names a host alone is not followed;
+a share named through a device-namespace name a driver links to a redirector is not
+followed; an approved card still opens the share; and the OS controls (blocking
 outbound TCP 445, the *Network security: Restrict NTLM: Outgoing NTLM traffic to
 remote servers* policy with an exception list) are what cover every program. Off
 Windows `//x/y` is a local path and nothing changes. Pinned by

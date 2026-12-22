@@ -704,6 +704,7 @@ class TurnDriver:
         # handle_message enforces via hooks.on_tool_call. Runs BEFORE the
         # auto/trust/YOLO ladder so a DENY can never be overridden.
         self.tool_gate = tool_gate
+        self.typed_turn = False  # a person's own message started this turn (its caller sets it)
         # Session-directive consumer (see the class docstring). Applied on
         # EVENT_TOOL_RESULT for a tool call whose trusted ``_meta.kiro``
         # identity was recorded at EVENT_TOOL_CALL — the forgery gate.
@@ -1394,14 +1395,14 @@ class TurnDriver:
                 # (mirrors native handle_message's hooks.on_tool_call gate).
                 _gate = ""
                 if self.tool_gate is not None:
-                    # Off the loop: the gate is ``hooks.on_tool_call``, whose path
-                    # tier waits on the resolver child (see
-                    # ``executors.run_in_tool_gate_pool``), on the dedicated
-                    # ``mc-toolgate`` pool. Same verdict, and the gate's
-                    # ``last_deny_reason`` is read only after it returns. A call
-                    # no gate worker ran answers ``_GATE_UNJUDGED``: refused.
+                    # Off the loop: the gate is ``hooks.on_tool_call``, whose path tier waits on
+                    # the resolver child (see ``executors.run_in_tool_gate_pool``), on the
+                    # dedicated ``mc-toolgate`` pool. Same verdict, and the gate's
+                    # ``last_deny_reason`` is read only after it returns. A call no gate worker
+                    # ran answers ``_GATE_UNJUDGED``: refused. Only the buttons below can
+                    # answer; ``typed_turn`` is its caller's mark for a person's own message.
                     _asks = self.approval_mode == APPROVAL_INTERACTIVE and self.decider is not None
-                    with approver_present(_asks):  # only the buttons below can answer
+                    with approver_present(_asks, typed=_asks and self.typed_turn):
                         _gate = await run_in_tool_gate_pool(
                             self.tool_gate, event, on_queue_timeout=_gate_unjudged
                         )

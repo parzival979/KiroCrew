@@ -246,8 +246,16 @@ async def _answer_permission_request(
         from kiro_crew.hooks import approver_present
         from kiro_crew.wrapper_chain import effective_agent
 
-        # Every request here can reach the Slack approval prompt below.
-        with approver_present():
+        # Every request here can reach the Slack approval prompt below. Only in a turn a
+        # person's thread message started (not another agent's, ``from_trusted_bot``) whose
+        # prompt waits (with no approval time left it declines at once) does the gate's
+        # Windows share test read what a shell's expansions produce.
+        try:
+            _person = turn.from_trusted_bot is False
+        except (AttributeError, UnboundLocalError):  # a turn built without the field
+            _person = False
+        _wait = _APPROVAL_TIMEOUT if _APPROVAL_TIMEOUT is not None else tool_approval_timeout_secs()
+        with approver_present(typed=_person and _wait > 0):
             tool_result = await run_in_tool_gate_pool(
                 context_builder.hooks.on_tool_call,
                 event.title,

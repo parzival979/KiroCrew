@@ -279,19 +279,29 @@ from kiro_crew.hook_runtime.tool_identity import (  # noqa: F401
     untruncated_shell_title,
 )
 from kiro_crew.hook_runtime.windows_paths import (  # noqa: F401
+    _agent_env,
     _command_words,
+    _expansion,
     _fold_extended_length_local,
     _is_representable_path,
     _mapped_drives,
     _mapped_shares,
+    _name_run,
     _normalize_windows_link_target,
+    _produced,
+    _quoted_dollars_literal,
+    _resolved_word,
     _share_of,
     _share_text,
+    _single_quoted,
     _unc_folder_holds,
+    _variable,
+    _word_forms,
     is_unc_shape,
     reads_unfamiliar_share,
     share_read_asks,
     share_read_needs_card,
+    shell_word_needs_card,
     unc_probe_allowed,
     unc_root_refused,
 )
@@ -556,12 +566,17 @@ def unattended_turn(active: bool = True):
         _UNATTENDED_TURN.reset(token)
 
 
-#: Set by :func:`approver_present`; read by the read-only tier's share test.
-_APPROVER_PRESENT: ContextVar[bool] = ContextVar("kirocrew_approver_present", default=False)
+#: Set by :func:`approver_present`, read by the read-only tier's share test: 2 in a turn a
+#: person typed whose card can reach them, 1 on another surface with an approver, else 0.
+_APPROVER_PRESENT: ContextVar[int] = ContextVar("kirocrew_approver_present", default=0)
+#: The characters of expanded text the typed-turn share test reads for one shell line
+#: (``shell_word_needs_card``): four times the longest line the gate scans. A line whose
+#: expansions make more asks, so one gate call stays short and small.
+_SHARE_TEXT_BUDGET = 80 * 1024
 
 
 @contextmanager
-def approver_present(active: bool = True):
+def approver_present(active: bool = True, typed: bool = False):
     """Judge the gate calls made inside this block as requests a person can answer.
 
     For a surface that shows its approval card or prompt for a call the gate does
@@ -570,7 +585,10 @@ def approver_present(active: bool = True):
     read-only tier's answer to a Windows read of a network share no exemption covers
     (``reads_unfamiliar_share``): that read gets the card instead of the
     auto-approval. Outside it, on a surface with nobody to ask, where a withheld
-    approval is a refusal, the tier judges such a read as before.
+    approval is a refusal, the tier judges such a read as before. *typed* marks a turn a
+    person typed whose card can still reach them (the dashboard's own send, a channel
+    thread's message): only there does the test also read what a shell's expansions
+    produce and a read tool's host alone (``reads_unfamiliar_share(..., typed=True)``).
 
     A ContextVar, as :func:`unattended_turn`: wrap the single gate consultation.
     ``active=False`` is a no-op, for a call site that only sometimes has an approver.
@@ -578,7 +596,7 @@ def approver_present(active: bool = True):
     if not active:
         yield
         return
-    token = _APPROVER_PRESENT.set(True)
+    token = _APPROVER_PRESENT.set(2 if typed else 1)
     try:
         yield
     finally:

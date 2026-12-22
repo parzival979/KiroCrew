@@ -78,6 +78,7 @@ if TYPE_CHECKING:
         redact_exfiltration_urls,
         safety_override,
         sel,
+        tool_approval_timeout_secs,
     )
     from kiro_crew.dashboard.chat_turn.cron_fork_offer import _cron_fork_offer_meta
     from kiro_crew.dashboard.chat_turn.deny_chokepoints import (
@@ -106,6 +107,37 @@ if TYPE_CHECKING:
     from kiro_crew.dashboard.chat_turn.turn_reply_seams import _cut_segment
     from kiro_crew.dashboard.chat_turn.turn_spec_hooks import _fire
     from kiro_crew.trust_patterns import GrantDeadline
+
+
+def _born_declined(turn: Any, slot: Any, session_key: str) -> bool:
+    """Whether *turn*'s card is born declined, asking nobody: no approval time left, a
+    stopped desktop run, or a job's wake in a Bot's chat."""
+    from kiro_crew.computer_use.desktop_agent import approval_declined
+    from kiro_crew.dashboard import background_tasks
+
+    return (
+        tool_approval_timeout_secs() <= 0
+        or approval_declined(session_key)
+        or background_tasks.wake_asks_nobody(turn, slot)
+    )
+
+
+def _typed_card(turn: Any, slot: Any, session_key: str) -> bool:
+    """Whether a person typed *turn* and its card can still reach them: their own send
+    (``_directive_user_origin``, set where a typed message starts the turn, with no other
+    actor; not a channel's message, an API caller's (``_message_is_typed``) or text the
+    runner writes) whose card is not born declined (:func:`_born_declined`). Only there
+    does the gate's Windows share test read what a shell's expansions produce
+    (``hooks.approver_present``)."""
+    return (
+        getattr(turn, "_directive_user_origin", False) is True
+        and not getattr(turn, "_turn_actor", "")
+        and getattr(turn, "_message_is_typed", True) is True
+        and not getattr(turn, "_directive_channel_origin", False)
+        and not getattr(turn, "_is_synthetic", False)
+        and not getattr(turn, "_synthetic_recovery_turn", False)
+        and not _born_declined(turn, slot, session_key)
+    )
 
 
 def _audit_approve_refused(turn: _ChatTurn, sel: Any, event: Any) -> None:
@@ -839,16 +871,15 @@ async def _decide_permission_request(turn: _ChatTurn, event) -> Literal[_Flow.CO
         else ""
     )
     turn._child_lf_warning = _child_lf_warning
+    _typed = _typed_card(turn, slot, session_key)  # read by the gate and by trust-reads
     if state.context_builder:
-        # Pass the raw shell command (not just the display title)
-        # so the security gate evaluates what actually executes.
-        # event.title may be an LLM-authored description that hides
-        # a dangerous command (see HookManager.on_tool_call).
-        # A monitor wake (the loop's own delivered turn, set only by the
-        # dispatch) and an App's Crew API turn that may run a listed tool run
-        # with nobody watching: a governance check that cannot be evaluated
-        # refuses the call. Every request here can reach the approval card.
-        with unattended_turn(await gate_fails_closed(turn)), approver_present():
+        # Pass the raw shell command (not just the display title) so the security gate
+        # evaluates what actually executes. event.title may be an LLM-authored description
+        # that hides a dangerous command (see HookManager.on_tool_call).
+        # A monitor wake (the loop's own delivered turn, set only by the dispatch) and an
+        # App's Crew API turn that may run a listed tool run with nobody watching: a governance
+        # check that cannot be evaluated refuses the call. Every request here can reach the card.
+        with unattended_turn(await gate_fails_closed(turn)), approver_present(typed=_typed):
             tool_result = await run_in_tool_gate_pool(
                 state.context_builder.hooks.on_tool_call,
                 event.title,
@@ -1637,16 +1668,16 @@ async def _decide_permission_request(turn: _ChatTurn, event) -> Literal[_Flow.CO
         and not _child_low_fidelity
         and not (_card_turn or _bg().wake_asks_nobody(turn, slot))
     ):
-        # Trust-reads never auto-approves git: git reads
-        # ``.git/config`` on every invocation and ``core.fsmonitor``
-        # / ``core.hooksPath`` name a program there that no text
-        # classifier sees. A git command falls through to the card, and
-        # so does a Windows read of a share the gate asks for.
+        # Trust-reads never auto-approves git (``.git/config`` names programs no classifier sees:
+        # ``core.fsmonitor``, ``core.hooksPath``) or a Windows share read the gate asks for.
         _tr_read_only = (
             is_read_only_bash(cmd)
             and not command_invokes_git(cmd)
             and not await asyncio.to_thread(
-                reads_unfamiliar_share, cmd, project_dir=getattr(event, "session_cwd", "") or ""
+                reads_unfamiliar_share,
+                cmd,
+                project_dir=getattr(event, "session_cwd", "") or "",
+                typed=_typed,
             )
         )
         _tr_shim = (

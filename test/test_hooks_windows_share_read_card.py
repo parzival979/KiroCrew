@@ -7,7 +7,9 @@ and search proofs, the kind allow-list and its kind-absent title twin, and the
 shell read verbs. A share under the gateway's own folders, a WSL distro, a home
 folder that is itself a share, the session's own folder and a share a drive letter
 is mapped to keep the auto-approval. Unattended paths with nobody to ask keep their
-verdict, and every other platform is unchanged.
+verdict, and every other platform is unchanged. Only in a turn a person typed does the
+test also read the text a shell's expansions produce and a read tool's host alone; any
+other turn judges a read as before.
 
 The gate reads paths the Windows way on any host: ``hooks.os`` is a Windows stand-in
 (``ntpath``), the mapped-drive table is a fake, and the sensitive-path keystone's
@@ -19,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import inspect
+import json
 import ntpath
 import os
 import posixpath
@@ -72,13 +76,20 @@ _LOCAL = "C:\\data\\probe.txt"
 
 # The share test, the marker and the drive table are read through ``hooks`` when a test
 # runs, and patched with ``raising=False``: prove.py runs these tests against the base's
-# module too, where a read of a share is judged without them.
+# module too, where a read of a share is judged without them. A keyword the base's
+# function does not take is dropped there, so its verdict meets the test's assertion.
+def _known(function, kwargs: dict) -> dict:
+    taken = inspect.signature(function).parameters
+    return {key: value for key, value in kwargs.items() if key in taken}
+
+
 def share_read_needs_card(path: str, **kwargs) -> bool:
-    return hooks.share_read_needs_card(path, **kwargs)
+    return hooks.share_read_needs_card(path, **_known(hooks.share_read_needs_card, kwargs))
 
 
 def reads_unfamiliar_share(command, raw_params=None, **kwargs) -> bool:
-    return hooks.reads_unfamiliar_share(command, raw_params, **kwargs)
+    judge = hooks.reads_unfamiliar_share
+    return judge(command, raw_params, **_known(judge, kwargs))
 
 
 class _NtOs:
@@ -134,10 +145,19 @@ def windows(monkeypatch) -> SimpleNamespace:
     return SimpleNamespace(drives=drives, resolved=resolved, profile=profile)
 
 
-def _gate(title: str, *, config: HooksConfig | None = None, attended: bool = True, **kwargs):
-    """The gate's verdict, asked by a surface with a person to answer (``attended``)."""
+def _gate(
+    title: str,
+    *,
+    config: HooksConfig | None = None,
+    attended: bool = True,
+    typed: bool = True,
+    **kwargs,
+):
+    """The gate's verdict, asked by a surface with a person to answer (``attended``), in a
+    turn that person typed unless *typed* is false."""
     marker = getattr(hooks, "approver_present", None)
-    with marker(attended) if marker else contextlib.nullcontext():
+    present = marker(attended, **_known(marker, {"typed": typed})) if marker else None
+    with present or contextlib.nullcontext():
         return HookManager(config or HooksConfig()).on_tool_call(title, **kwargs)
 
 
@@ -353,7 +373,7 @@ class TestThePlacesThatKeepTheApproval:
         ("\\\\?\\GLOBALROOT\\SystemRoot\\win.ini", {}, False),
         ("\\\\?\\Global\\C:\\data\\a.txt", {}, False),
         ("\\\\.\\Global\\C:\\data\\a.txt", {}, False),
-        # No host or no share: nothing to sign in to.
+        # No share: a shell word names no host it signs in to.
         ("//", {}, False),
         ("\\\\", {}, False),
         ("\\\\host.invalid", {}, False),
@@ -366,6 +386,13 @@ class TestThePlacesThatKeepTheApproval:
         ("C:\\data\\a.txt", {}, False),
         ("\\\\?\\C:\\data\\a.txt", {}, False),
         ("data\\a.txt", {}, False),
+        # A read tool's path naming a host alone: listing it signs in to the host.
+        ("\\\\host.invalid", {"tool_path": True}, True),
+        ("//host.invalid/", {"tool_path": True}, True),
+        ("\\\\?\\UNC\\host.invalid", {"tool_path": True}, True),
+        ("//", {"tool_path": True}, False),
+        ("\\\\wsl$", {"tool_path": True}, False),
+        ("\\\\.\\pipe\\probe", {"tool_path": True}, False),
     ],
 )
 def test_which_paths_ask(windows, path, kwargs, asks):
@@ -429,12 +456,456 @@ def test_which_paths_ask(windows, path, kwargs, asks):
         ('grep -E "\\\\s+$" notes.txt', False),
         ("type C:\\data\\notes.txt", False),
         ("findstr TODO src\\app.py", False),
-        # A variable that names a share is not followed: the documented residual.
+        # A variable that names a share is not followed outside a turn a person typed.
         ("Get-Content $env:SHARE\\a", False),
     ],
 )
 def test_which_command_words_name_a_share(windows, command, asks):
     assert reads_unfamiliar_share(command) is asks
+
+
+#: A share root that only the text a shell's expansions produce names: an unset variable,
+#: or an operator on one, gives empty text, a default its own text, a set one its value.
+_PRODUCED_SHARES = [
+    "Get-Content \\$env:NOPE\\host.invalid\\share\\note.txt",
+    "Get-Content \\$null\\host.invalid\\share\\note.txt",
+    "Get-ChildItem \\$env:NOPE\\host.invalid\\share",
+    "Get-Content \\${env:NOPE}\\host.invalid\\share\\note.txt",
+    "Get-Content \\$nope.Name\\host.invalid\\share\\note.txt",
+    "Get-Content \\$nope[0]\\host.invalid\\share\\note.txt",
+    "type \\%CD:~0,0%\\host.invalid\\share\\note.txt",
+    "type %NOPE%\\\\host.invalid\\share\\note.txt",
+    "type !NOPE!\\\\host.invalid\\share\\note.txt",
+    "type %NOPE:a=b%\\\\host.invalid\\share\\note.txt",
+    # PowerShell's variable name takes the ``?``: ``USERPROFILE?`` is unset.
+    "Get-Content \\$env:USERPROFILE?\\host.invalid\\share\\note.txt",
+    # Quotes one shell reads and another does not: bash escapes the ``'``.
+    "cat \\' \\\\$NOPE\\\\host.invalid\\\\share\\\\note.txt",
+    "Get-Content '\\'$env:NOPE'\\host.invalid\\share\\note.txt'",
+    # A default or an alternate gives its own text, quoted or not.
+    "cat ${NOPE:-//host.invalid/share/note.txt}",
+    'cat "${NOPE:-//host.invalid/share/note.txt}"',
+    'cat ${NOPE:-"//host.invalid/share/note.txt"}',
+    "cat ${NOPE-${NADA:-//host.invalid/share/note.txt}}",
+    "cat ${HOME:+//host.invalid/share/note.txt}",
+    # A trim, a slice or a replace of an unset variable gives empty text.
+    "cat /${nope%.txt}/host.invalid/share/note.txt",
+    "cat /${nope:0:1}/host.invalid/share/note.txt",
+    "cat /${nope/a/b}/host.invalid/share/note.txt",
+    # bash's names are case-sensitive: ``$home`` is unset there, inside ``"..."`` too.
+    "cat /$home/host.invalid/share/note.txt",
+    'cat "/$home/host.invalid/share/x"',
+    'grep -rn "$nope//host.invalid/share" src',
+    # bash's special parameters: ``$@`` is empty with no arguments.
+    "cat /$@/host.invalid/share/note.txt",
+    # Git Bash holds ``$HOME`` and the temporary folders as POSIX paths (``/c/...``).
+    "cat /$HOME/note.txt",
+    "cat /$TMP/note.txt",
+    # bash reads what follows a name as text: no PowerShell member, index or scope.
+    "cat /$HOME.txt",
+    "cat /${HOME}.txt",
+    "cat /$HOME:x",
+    "cat /$TMP:x",
+    # bash's names are ASCII and take no ``?``: ``${HOME?}`` is HOME or an error.
+    "cat /$HOME\u00e9",
+    "cat /${HOME?}.txt",
+    # PowerShell and bash keep cmd.exe's ``%x%`` as text: it is the share.
+    "Get-Content /$TEMP/host.invalid/%x%",
+    "Get-Content /$TEMP/host.invalid/%x%/note.txt",
+    "Get-Content /$env:NOPE/host.invalid/%x%",
+    "cat /$home/host.invalid/%x%",
+    # bash splits what it expands outside ``"..."`` at its own ``$IFS``.
+    "cat a$IFS//host.invalid/share/note.txt",
+    # A ``\x03`` the line holds itself is a character, not bash's ``$`` inside ``"..."``,
+    # also where bash drops the ``$`` of ``$"..."`` and PowerShell and cmd.exe keep it.
+    "cat //wsl\x03/Ubuntu/a",
+    'cat $"/"/wsl\x03/Ubuntu/a',
+]
+
+
+@pytest.fixture
+def produced_env(monkeypatch) -> None:
+    """The agent environment the produced-share lines are read with."""
+    for name in ("NOPE", "NADA", "X", "ENV", "IFS", "CD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("USERPROFILE", "C:\\Users\\tester")
+    monkeypatch.setenv("TMP", "C:\\Users\\tester\\AppData\\Local\\Temp")
+    monkeypatch.setenv("TEMP", "C:\\Users\\tester\\AppData\\Local\\Temp")
+
+
+@pytest.mark.parametrize("command", _PRODUCED_SHARES)
+def test_a_share_an_expansion_produces_asks_in_a_typed_turn(windows, produced_env, command):
+    result = _gate(command, tool_kind="execute", command=command, is_shell=True)
+
+    assert result.action == TOOL_ALLOW and not result.read_only, result
+    assert reads_unfamiliar_share(command, typed=True)
+
+
+@pytest.mark.parametrize(("words", "asks"), [(4, False), (40, True)])
+def test_a_line_whose_expansions_make_too_much_text_asks_in_a_typed_turn(
+    windows, monkeypatch, words, asks
+):
+    """The text a line's expansions make is read up to one budget: a line that makes more
+    asks in a typed turn, so one gate call stays short however often it repeats a long
+    value; a turn nobody typed judges the line as written, as on main."""
+    monkeypatch.setenv("KC_LONG", "C:\\" + "x" * 4000)
+    command = "type " + " ".join(f"%KC_LONG%\\{i}" for i in range(words))
+
+    assert reads_unfamiliar_share(command, typed=True) is asks
+    assert reads_unfamiliar_share(command) is False
+
+
+@pytest.mark.parametrize("command", _PRODUCED_SHARES)
+def test_a_turn_nobody_typed_judges_a_produced_share_as_on_main(
+    windows, monkeypatch, produced_env, command
+):
+    """A sub-agent's turn, a held wake, a delivered result, a workflow's follow-up and
+    another agent's message have an approver but no person who typed them: the gate reads
+    their words as written, as main does (``reads_unfamiliar_share`` with no ``typed``)."""
+
+    def judge():
+        return _gate(command, tool_kind="execute", command=command, is_shell=True, typed=False)
+
+    result = judge()
+    if reads_unfamiliar_share(command):  # a share its words name as written asks on main too
+        assert result.action == TOOL_ALLOW and not result.read_only, result
+    else:
+        before = _as_on_main(monkeypatch, judge)
+        assert (result.action, result.read_only) == (before.action, before.read_only)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "Get-Content \\$env:SLACK_BOT_TOKEN\\host.invalid\\share\\note.txt",
+        "type \\%slack_bot_token%\\host.invalid\\share\\note.txt",
+    ],
+)
+def test_a_variable_the_agents_shell_does_not_get_reads_as_empty(windows, monkeypatch, command):
+    """The agent environment scrub removes the name from an agent child, so its shell
+    reads the variable as empty, whatever the gateway's own value."""
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "token-value")
+    result = _gate(command, tool_kind="execute", command=command, is_shell=True)
+
+    assert result.action == TOOL_ALLOW and not result.read_only, result
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "Get-Content x #$'\\'\u2018\nGet-Content /$env:NOPE/host.invalid/share/x",
+        "cat x #$'\\'\u2018\ncat /$NOPE/host.invalid/share/x",
+        "Get-Content x '\nGet-Content /$env:NOPE/host.invalid/share/x '",
+        # Both shells keep this span open across the line break, so the next ``'`` closes it.
+        "Get-Content 'a\nb' \\$env:NOPE\\host.invalid\\share\\x 'c'",
+    ],
+)
+def test_a_quote_past_a_comment_or_a_line_break_does_not_hide_a_dollar(
+    windows, monkeypatch, command
+):
+    """A ``'...'`` span keeps a ``$`` as written only when it closes before any line break
+    and any ``#``: past either, the gate reads what each shell produces."""
+    monkeypatch.delenv("NOPE", raising=False)
+
+    assert reads_unfamiliar_share(command, typed=True)
+
+
+@pytest.mark.parametrize(
+    ("command", "folder", "asks"),
+    [
+        ("cat /$PWD/note.txt", "C:\\proj", True),
+        ("cat /$PWD/note.txt", "", False),
+        ("cat $PWD/a.py", "C:\\proj", False),
+        ("cat $PWD/a.py", "", False),
+        ("ls $PWD", "", False),
+        ("cat $PWD/../other/x", "", False),
+        ("cat $PWD.bak", "C:\\proj", False),
+    ],
+)
+def test_bashs_pwd_is_the_sessions_folder(windows, command, folder, asks):
+    """Git Bash holds ``$PWD`` as the session's folder in POSIX form; with no folder known
+    it reads as empty, so only the text written around it can name a share."""
+    assert reads_unfamiliar_share(command, project_dir=folder, typed=True) is asks
+
+
+@pytest.mark.parametrize(
+    ("command", "asks"),
+    [
+        ("Get-Content $env:SHARE\\a", True),
+        ("type %share%\\a", True),
+        ("Get-Content ${Env:Share}\\a", True),
+        ("type %LOGON%\\NETLOGON\\a", True),
+        ("Get-ChildItem %LOGON%", False),
+        ("Get-Content $env:LOCAL\\a", False),
+        # A cmd.exe substring or replace of a set variable gives its value.
+        ("type %SHARE:~0,40%\\a", True),
+        ("Get-Content $env:SHARE[0]\\a", True),
+        # bash reads ``$local`` and ``$home`` as empty, and ``$LOGON`` as its value.
+        ("cat $local$LOGON/NETLOGON/a", True),
+        ("cat $home$LOGON/NETLOGON/a", True),
+        # bash reads ``${env:NAME}`` as a piece of its unset ``$env``: empty.
+        ("cat /${env:NUMBER_OF_PROCESSORS}/host.invalid/share/x", True),
+        ("cat /${env:OS}/host.invalid/share/x", True),
+        ("Get-Content ${env:USERPROFILE}\\x", False),
+        # cmd.exe's reading of each word as split is kept beside the paired line.
+        ("type 50% %SHARE%\\x", True),
+        # bash and cmd.exe split a value with a blank into words; PowerShell passes it whole.
+        ("cat $FILES", True),
+        ("type %FILES%", True),
+        ("Get-Content $env:FILES", False),
+        # bash passes a value it expands inside ``"..."`` whole: a pattern is one argument.
+        ('grep -F "$NEEDLE" notes.txt', False),
+        ('cat "$FILES"', False),
+        # A blank of a split value starts a word that an unread expansion can still begin.
+        ('cat a$GAP"$NOPE//host.invalid/share/x"', True),
+        # Each spelling also as its shell reads the text: cmd.exe's quotes, a provider prefix.
+        ("Get-Content $env:PROV", True),
+        ("type %QFILES%", True),
+        # A program's parser may drop any quote and end an argument at a blank of the value
+        # a shell hands it, so a value with a quote is also read field by field.
+        ("cat $QFILES", True),
+        ("Get-Content $env:QFILES", True),
+        ("findstr /n x $env:QPATH", True),
+        ("findstr x $env:QSPLIT", True),
+        ("findstr x $env:QESCAPED", True),
+        ("findstr x $env:QCONTROL", True),
+        # Inside ``"..."`` PowerShell reads no member: the value, then the text after it.
+        ('Get-Content "$env:LOGON.corp.invalid\\NETLOGON\\logon.bat"', True),
+        ('Get-Content "$env:SHARE.old\\x"', True),
+        ('Get-Content "$env:LOCAL.old\\x"', False),
+        # A default that names a share, a set one's value or not.
+        ("cat ${NOPE:-$SHARE}/x", True),
+        ("cat ${LOCAL:-//host.invalid/share}/x", False),
+    ],
+)
+def test_a_variable_is_read_from_the_gateways_environment(windows, monkeypatch, command, asks):
+    monkeypatch.setenv("SHARE", "\\\\host.invalid\\share")
+    monkeypatch.setenv("LOGON", "\\\\dc.invalid")
+    monkeypatch.setenv("LOCAL", "C:\\data")
+    monkeypatch.setenv("USERPROFILE", "C:\\Users\\tester")
+    monkeypatch.setenv("NUMBER_OF_PROCESSORS", "8")
+    monkeypatch.setenv("OS", "Windows_NT")
+    monkeypatch.setenv("FILES", "C:\\Windows\\win.ini \\\\host.invalid\\share\\x")
+    monkeypatch.setenv("NEEDLE", "see //host.invalid/share")
+    monkeypatch.setenv("PROV", "FileSystem::\\\\host.invalid\\share\\x")
+    monkeypatch.setenv("QFILES", 'C:\\Windows\\win.ini "\\\\host.invalid\\share\\x"')
+    monkeypatch.setenv("QPATH", '"\\\\host.invalid\\share\\x"')
+    monkeypatch.setenv("QSPLIT", 'a "b \\\\host.invalid\\share\\x"')
+    monkeypatch.setenv("QESCAPED", 'a\\" b" \\\\host.invalid\\share\\x')
+    monkeypatch.setenv("QCONTROL", '\x1c"a\\\\" \\\\host.invalid\\share\\x')
+    monkeypatch.setenv("GAP", "x ")
+    monkeypatch.delenv("ENV", raising=False)
+    monkeypatch.delenv("NOPE", raising=False)
+    assert reads_unfamiliar_share(command, typed=True) is asks
+    assert reads_unfamiliar_share(command) is False  # a turn nobody typed: as on main
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "type C:\\Windows\\win.ini",
+        "Get-Content $env:USERPROFILE\\x",
+        'Get-Content "$env:USERPROFILE\\x"',
+        "type %APPDATA%\\x",
+        "type %SystemDrive%\\Windows\\win.ini",
+        "Get-Content $HOME\\x",
+        "Get-Content $PWD\\x",
+        "Get-Content \\\\host.invalid\\share\\$x",
+        # Searches whose pattern holds a variable: nothing follows it to make a share.
+        "grep -rn '$config' src",
+        "grep -rn '${API_URL}' src",
+        "Select-String -Pattern '$_.FullName' -Path a.ps1",
+        'grep -rn "%s:%d" src',
+        'findstr /n "!x!" a.bat',
+        # A ``$`` inside ``'...'``: neither PowerShell nor bash expands it.
+        "grep -rn '$KIROCREW_HOME/' docs",
+        "grep -rn '${API_URL}/v1' website/src",
+        "Select-String -Pattern '\\$global:\\w+' -Path a.ps1",
+        "grep -rn '$Config\\b' scripts",
+        "Get-Content '\\$env:NOPE\\host.invalid\\share\\x'",
+        'Get-Content "$env:USERPROFILE\\\\.kiro\\\\settings.json"',
+        "type %APPDATA%\\\\Code\\\\User\\\\settings.json",
+        # bash's bare name of the environment: its value is local.
+        'cat "$USERPROFILE/.kiro/settings/cli.json"',
+        'ls "$APPDATA/Programs"',
+        "Get-Content $profile",
+        # bash's POSIX ``$HOME``, ``$PWD`` and ``$TMP`` name local folders.
+        "cat $HOME/notes.txt",
+        'cat "$PWD/README.md"',
+        'cat "$TMP/build.log"',
+        # PowerShell reads ``$home`` and ``$pwd``; bash drops their doubled separators.
+        'Get-Content "$home\\\\.kiro\\\\settings.json"',
+        'Get-Content "$pwd\\\\src\\\\app.py"',
+        # cmd.exe's ``%`` spans paired across the line name nothing to sign in to.
+        'dir "%ProgramFiles%\\Git\\cmd"',
+        'findstr /n "%a b%" notes.txt',
+        # A plain ``!...!`` across the line keeps its characters: it reads no share.
+        'grep -n "!important" a/b.css; grep -n "!default" c.scss',
+        "grep -e C# -e '$config/' notes.txt",
+        # A variable nobody set reads as empty, and what it leaves names no share.
+        'cat "C:/logs/$NOPE/x.txt"',
+        "cat C:/logs/$NOPE/x.txt",
+        "cat src/$x/a.py",
+        "cat src/$x//b/c",
+        "cat C:/a/$x//b/c",
+        "Get-Content $dir\\notes.txt",
+        "Get-Content $PSScriptRoot\\lib\\a.ps1",
+        'grep -F "see $section/path" notes.txt',
+        'grep -rn "$base/api" src',
+        # A default gives its own text; a trim, a slice, a member or an index of a
+        # variable nobody set gives empty text.
+        "head -n ${N:-5} a.txt",
+        'tail -n "${N:-20}" log.txt',
+        "cat ${f%.txt}.md",
+        "cat ${f##*/}",
+        'ls "${TMPDIR:-/tmp}"',
+        "cat ${XDG_CONFIG_HOME:-$HOME/.config}/git/config",
+        'grep -n "$_" a.pl',
+        'grep -n "${name:-x}" a.py',
+        'grep -F "status ${state:-ready}" notes.txt',
+        'grep -rn "\\${" src',
+        "echo %DATE:~0,4%",
+        "type %x:~0,1%\\a",
+        "Get-Content $_.FullName",
+        'Select-String -Pattern "$_" -Path a.js',
+        "cat $x.py",
+        "Get-Content $file.FullName",
+        "Get-Content $files[0]",
+        "Select-String -Path $item.FullName -Pattern foo",
+        "Get-Content $PWD.Path\\notes.txt",
+        "cat $HOME.bak/x",
+        "Get-Content $temp.FullName\\log.txt",
+    ],
+)
+def test_an_ordinary_read_with_a_variable_keeps_its_approval(windows, monkeypatch, command):
+    monkeypatch.setenv("USERPROFILE", "C:\\Users\\tester")
+    monkeypatch.setenv("APPDATA", "C:\\Users\\tester\\AppData\\Roaming")
+    monkeypatch.setenv("SystemDrive", "C:")
+    monkeypatch.setenv("TMP", "C:\\Users\\tester\\AppData\\Local\\Temp")
+    monkeypatch.setenv("ProgramFiles", "C:\\Program Files")
+    for name in ("CONFIG", "NOPE", "N", "F", "X", "XDG_CONFIG_HOME", "TMPDIR", "DATE"):
+        monkeypatch.delenv(name, raising=False)
+    session = (
+        "\\\\host.invalid\\share" if "\\$x" in command else "C:\\proj" if "$PWD" in command else ""
+    )
+
+    result = _gate(
+        command, tool_kind="execute", command=command, is_shell=True, session_cwd=session
+    )
+
+    assert _approved_read_only(result), result
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "$env:NOPE='\\\\host.invalid'; Get-Content $env:NOPE\\share\\a",
+        "set NOPE=\\\\host.invalid&& type %NOPE%\\share\\a",
+        "Set-Item env:NOPE \\\\host.invalid; Get-Content $env:NOPE\\share\\a",
+    ],
+)
+def test_a_line_that_sets_a_variable_it_reads_is_not_approved(windows, command):
+    """The gateway's value would be the wrong one; the read-only classifier refuses such a line."""
+    result = _gate(command, tool_kind="execute", command=command, is_shell=True)
+
+    assert result.action == TOOL_ALLOW and not result.read_only, result
+
+
+def _glob(path: str, **extra):
+    return _gate(
+        "Finding *.txt",
+        tool_kind="search",
+        raw_params={"pattern": "*.txt", "path": path},
+        mcp_tool_name="glob",
+        mcp_identity_trusted=True,
+        **extra,
+    )
+
+
+_HOST_ALONE = ["\\\\host.invalid", "\\\\host.invalid\\", "//host.invalid/"]
+
+
+def _directory(path: str, **extra):
+    return _gate(
+        "Reading directory",
+        tool_kind="",
+        raw_params={"operations": [{"mode": "Directory", "path": path}]},
+        mcp_tool_name="read",
+        mcp_identity_trusted=True,
+        **extra,
+    )
+
+
+_HOST_READS = {**_FILE_READS, "directory": _directory, "grep": _grep, "glob": _glob}
+
+
+class TestAReadToolNamingAHostAlone:
+    @pytest.mark.parametrize("path", _HOST_ALONE)
+    @pytest.mark.parametrize("read", _HOST_READS)
+    def test_asks(self, windows, read, path):
+        result = _HOST_READS[read](path)
+
+        assert result.action == TOOL_ALLOW and not result.read_only, result
+
+    @pytest.mark.parametrize("read", _HOST_READS)
+    def test_a_wsl_host_or_a_mapped_drives_host_keeps_the_approval(self, windows, read):
+        windows.drives["Z:"] = "\\\\HOST.invalid\\Share\\team"
+
+        for path in ("\\\\wsl$", "\\\\wsl.localhost\\", "//host.invalid/"):
+            assert _approved_read_only(_HOST_READS[read](path)), (read, path)
+
+    @pytest.mark.parametrize("read", _HOST_READS)
+    def test_the_host_of_the_sessions_or_the_home_folder_keeps_the_approval(self, windows, read):
+        session = {"session_cwd": "\\\\host.invalid\\share\\proj"}
+        windows.profile.home = "\\\\home.invalid\\users\\tester"
+
+        for path in ("\\\\host.invalid", "//home.invalid/"):
+            assert _approved_read_only(_HOST_READS[read](path, **session)), (read, path)
+        other = _HOST_READS[read]("\\\\other.invalid", **session)
+        assert other.action == TOOL_ALLOW and not other.read_only, other
+
+    @pytest.mark.parametrize("verb", ["Get-ChildItem", "type", "dir"])
+    def test_a_shell_word_keeps_the_share_rule(self, windows, verb):
+        assert _approved_read_only(_shell("\\\\host.invalid", verb=verb))
+
+    @pytest.mark.parametrize("read", _HOST_READS)
+    def test_nobody_to_ask_keeps_the_verdict(self, windows, monkeypatch, read):
+        result = _HOST_READS[read](_HOST_ALONE[0], attended=False)
+        before = _as_on_main(monkeypatch, lambda: _HOST_READS[read](_HOST_ALONE[0], attended=False))
+
+        assert (result.action, result.read_only) == (before.action, before.read_only)
+        assert _approved_read_only(result), result
+
+
+@pytest.mark.parametrize(
+    ("read", "path", "asks"),
+    [
+        ("shell", "\\$null\\host.invalid\\share\\note.txt", False),
+        ("directory", _HOST_ALONE[0], False),
+        ("shell", _SPELLINGS["unc"], True),
+    ],
+)
+def test_a_turn_nobody_typed_asks_only_for_a_share_named_as_written(
+    windows, monkeypatch, read, path, asks
+):
+    """With an approver but no person who typed the turn, a read asks as on main: for a
+    share its words name as written, not for one an expansion produces or a host alone."""
+    monkeypatch.delenv("NULL", raising=False)
+    judge = _directory if read == "directory" else functools.partial(_shell, verb="Get-Content")
+    result = judge(path, typed=False)
+
+    assert _approved_read_only(result) is not asks, result
+
+
+def test_an_expanded_share_with_nobody_to_ask_keeps_the_verdict(windows, monkeypatch):
+    command = _PRODUCED_SHARES[0]
+
+    def judge():
+        return _gate(command, tool_kind="execute", command=command, is_shell=True, attended=False)
+
+    result, before = judge(), _as_on_main(monkeypatch, judge)
+    assert (result.action, result.read_only) == (before.action, before.read_only)
+    assert _approved_read_only(result), result
 
 
 def test_a_quoted_share_with_a_space_is_one_word(windows):
@@ -555,12 +1026,15 @@ def no_profiles(tmp_path, _floor_monkeypatch):
         ("make build > //host.invalid/roaming/Smith,John/o.txt", True, False, True, True),
         # Judged after its ``::`` too: PowerShell opens the share a ``FileSystem::`` path names.
         ("make build > FileSystem:://host.invalid/share/o.txt", True, False, False, False),
+        # And with its variables read: an unset one is empty.
+        ("make build > %NOPE%//host.invalid/share/o.txt", True, False, False, False),
     ],
 )
 def test_a_granted_commands_redirect_to_a_share_asks(
-    windows, no_profiles, command, attended, mapped, home, granted
+    windows, monkeypatch, no_profiles, command, attended, mapped, home, granted
 ):
     """An ``allowedCommands`` grant does not skip the card for a share its redirect opens."""
+    monkeypatch.delenv("NOPE", raising=False)
     if mapped:
         windows.drives["Z:"] = "\\\\host.invalid\\share"
     if home:
@@ -572,6 +1046,53 @@ def test_a_granted_commands_redirect_to_a_share_asks(
     event.spec_write_cwd = os.path.abspath(os.sep + "proj")  # absolute on any host
 
     result = _gate(event.title, attended=attended, **hook_gate_kwargs(event))
+
+    if granted:
+        assert (result.action, result.tier) == (TOOL_AUTO_APPROVE, "spec-builtin-grant")
+    else:
+        assert result.action == TOOL_ALLOW, result
+
+
+@pytest.mark.parametrize(("typed", "granted"), [(True, False), (False, True)])
+def test_a_granted_commands_redirect_reads_its_variables_only_in_a_typed_turn(
+    windows, monkeypatch, no_profiles, typed, granted
+):
+    """In a turn a person typed, a redirect whose expansions produce a share keeps the
+    prompt; in any other turn it keeps the grant, as on main."""
+    monkeypatch.delenv("NOPE", raising=False)
+    command = "make build > %NOPE%//host.invalid/share/o.txt"
+    event = _kas_builtin_flow(
+        "run_command", title="Run Command", kind="execute", raw_input={"command": command}
+    )
+    event.spec_granted_commands = (allowed_command_pattern("make build"),)
+    event.spec_write_cwd = os.path.abspath(os.sep + "proj")
+
+    result = _gate(event.title, typed=typed, **hook_gate_kwargs(event))
+
+    if granted:
+        assert (result.action, result.tier) == (TOOL_AUTO_APPROVE, "spec-builtin-grant")
+    else:
+        assert result.action == TOOL_ALLOW, result
+
+
+@pytest.mark.parametrize(
+    ("targets", "typed", "granted"), [(4, True, True), (40, True, False), (40, False, True)]
+)
+def test_a_granted_commands_redirects_share_one_text_budget_in_a_typed_turn(
+    windows, monkeypatch, no_profiles, targets, typed, granted
+):
+    """Every redirect target of a granted line shares the line's one text budget: a line
+    whose targets make more keeps the prompt in a typed turn, so one gate call stays short;
+    in any other turn it keeps the grant, as on main."""
+    monkeypatch.setenv("KC_LONG", "C:\\" + "x" * 4000)
+    command = "make build" + " <%KC_LONG%" * targets
+    event = _kas_builtin_flow(
+        "run_command", title="Run Command", kind="execute", raw_input={"command": command}
+    )
+    event.spec_granted_commands = (allowed_command_pattern("make build"),)
+    event.spec_write_cwd = os.path.abspath(os.sep + "proj")
+
+    result = _gate(event.title, typed=typed, **hook_gate_kwargs(event))
 
     if granted:
         assert (result.action, result.tier) == (TOOL_AUTO_APPROVE, "spec-builtin-grant")
@@ -640,6 +1161,48 @@ def test_a_background_turn_asks_only_when_it_has_an_approver(windows, monkeypatc
     assert asked == (["r1"] if approver else [])
 
 
+def test_a_background_turn_judges_a_share_only_as_written(windows, monkeypatch):
+    """A cron turn is no turn a person typed: a share that only an expansion produces is
+    approved there, as on main."""
+    from kiro_crew import llm_helpers, name_grant
+    from kiro_crew.llm_helpers import ToolApprovalPolicy
+    from kiro_crew.providers.base import EVENT_PERMISSION_REQUEST, LLMEvent
+
+    monkeypatch.setattr("kiro_crew.sel.sel", lambda: MagicMock())
+    monkeypatch.setattr(name_grant, "refusal_for_event", AsyncMock(return_value=None))
+    monkeypatch.delenv("NOPE", raising=False)
+    asked: list[str] = []
+
+    async def _approve(event) -> bool:
+        asked.append(event.request_id)
+        return True
+
+    line = r"Get-Content \$env:NOPE\host.invalid\share\note.txt"
+    assert reads_unfamiliar_share(line, typed=True)  # a turn a person typed asks for it
+    provider = _Provider()
+    event = LLMEvent(
+        kind=EVENT_PERMISSION_REQUEST,
+        title=line,
+        request_id="r1",
+        tool_kind="execute",
+        is_shell=True,
+        tool_input=json.dumps({"command": line}),
+    )
+    approved = asyncio.run(
+        llm_helpers._resolve_permission(
+            provider,
+            event,
+            ToolApprovalPolicy.HOOK_BASED,
+            HookManager(HooksConfig()),
+            on_tool_approval=_approve,
+            session_key="cron:job-1",
+        )
+    )
+
+    assert approved is True and provider.approved == ["r1"]
+    assert asked == []
+
+
 def _approver_present() -> bool:
     marker = getattr(hooks, "_APPROVER_PRESENT", None)  # absent on the base
     return bool(marker and marker.get())
@@ -698,6 +1261,139 @@ async def test_a_sub_agent_or_task_asks_only_with_an_attended_responder(attended
     policy = _policy(log, gate=_Gate(), responders=(responder,))
     await settle(Ask(_permission_event(), RecordingWire(log), "k"), policy)
     assert seen == [attended]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bot", "timeout", "marked"), [(False, 600.0, 2), (True, 600.0, 1), (False, 0.0, 1)]
+)
+async def test_a_channel_thread_turn_is_typed_only_from_a_person_whose_prompt_waits(
+    monkeypatch, bot, timeout, marked
+):
+    """A person's thread message starts a typed turn (2); another agent's message, or a
+    prompt with no approval time left, which declines at once, has an approver as on main."""
+    from test_slack_ladder_held_bot_limit import _rung
+
+    from kiro_crew import mate_held_rules
+    from kiro_crew.providers.base import EVENT_PERMISSION_REQUEST, LLMEvent
+    from kiro_crew.slack import handler
+
+    monkeypatch.setattr(mate_held_rules, "held_for", lambda *a, **k: [])
+    monkeypatch.setattr(handler, "sel", MagicMock())
+    monkeypatch.setattr(handler, "_APPROVAL_TIMEOUT", timeout)
+    turn = _rung(monkeypatch, "hook")
+    turn.from_trusted_bot = bot
+    seen: list[object] = []
+    verdict = SimpleNamespace(action=TOOL_AUTO_APPROVE, reason="")
+
+    async def _recording_gate(*_args, **_kwargs):
+        seen.append(hooks._APPROVER_PRESENT.get())
+        return verdict
+
+    monkeypatch.setattr(handler, "run_in_tool_gate_pool", _recording_gate)
+    client = MagicMock()
+    client.approve_tool = AsyncMock(return_value=True)
+    client.reject_tool = AsyncMock()
+    event = LLMEvent(kind=EVENT_PERMISSION_REQUEST, title="Run: ls", request_id="r1")
+
+    await handler._answer_permission_request(turn, client, event)
+
+    assert seen == [marked] and type(seen[0]) is int
+
+
+@pytest.mark.parametrize(
+    ("typed", "mode", "marked"),
+    [(True, APPROVAL_INTERACTIVE, 2), (False, APPROVAL_INTERACTIVE, 1), (True, APPROVAL_AUTO, 0)],
+)
+def test_a_channel_turn_driver_marks_a_typed_turn_only_where_its_buttons_wait(typed, mode, marked):
+    """A channel's turn driver marks a turn its caller set as a person's own message (2)
+    where its approval buttons wait; without that mark the turn has an approver as on
+    main (1), and with no buttons none (0)."""
+    from kiro_crew.messaging.driver import TurnDriver
+
+    seen: list[object] = []
+
+    def _gate(_event):
+        seen.append(hooks._APPROVER_PRESENT.get())
+        return "auto_approve"
+
+    async def _decider(_event):
+        return False
+
+    script = [
+        AcpEvent(kind=EVENT_PERMISSION_REQUEST, request_id="rq1", title="Run: ls"),
+        AcpEvent(kind=EVENT_COMPLETE, stop_reason="end_turn"),
+    ]
+    driver = TurnDriver(
+        _ScriptedProvider(script),
+        _RecordingRenderer(),
+        approval_mode=mode,
+        tool_gate=_gate,
+        decider=_decider,
+    )
+    driver.typed_turn = typed
+    asyncio.run(driver.run("hello"))
+
+    assert seen == [marked] and type(seen[0]) is int
+
+
+@pytest.mark.parametrize(
+    ("bot", "wait", "typed"), [(False, 600.0, True), (True, 600.0, False), (False, 0.0, False)]
+)
+def test_a_channel_thread_message_on_the_transport_path_is_typed_only_from_a_person(
+    monkeypatch, bot, wait, typed
+):
+    """The transport path marks a person's thread message whose prompt waits as a typed
+    turn, as the native thread handler does; another agent's message, or one whose prompt
+    has no approval time left, is not."""
+    from slack_transport_dispatch_helpers import (
+        _MSG_TS,
+        RecordingSlackClient,
+        ScriptedProvider,
+        _CapturingSessions,
+    )
+
+    from kiro_crew.slack import transport_dispatch
+
+    monkeypatch.setattr(transport_dispatch, "_get_default_agent", lambda: "kirocrew")
+    monkeypatch.setattr(
+        transport_dispatch, "_hydrate_thread_overrides", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(transport_dispatch, "_hydrate_conv_flags", lambda *a, **k: None)
+    monkeypatch.setattr(transport_dispatch, "_thread_agents", {})
+    monkeypatch.setattr(transport_dispatch, "_APPROVAL_TIMEOUT", None)
+    monkeypatch.setattr(
+        transport_dispatch,
+        "tool_approval_timeout_secs",
+        lambda: wait,  # flake-ok: the prompt's approval budget, read once; nothing waits on it
+    )
+    drivers: list = []
+
+    class _Recorder:
+        def __init__(self, *_a, **_kw) -> None:
+            drivers.append(self)
+
+        async def run(self, message: str) -> str:
+            return "ok"
+
+    monkeypatch.setattr(transport_dispatch, "TurnDriver", _Recorder)
+    asyncio.run(
+        transport_dispatch.handle_message_transport(
+            slack=RecordingSlackClient(),
+            sessions=_CapturingSessions(ScriptedProvider([])),
+            channel="C1",
+            text="hello",
+            thread_ts=None,
+            msg_ts=_MSG_TS,
+            user_id="U_TURN",
+            context_builder=None,
+            conversation_log=None,
+            from_trusted_bot=bot,
+        )
+    )
+
+    assert drivers, "the transport path never built a driver"
+    assert [driver.typed_turn for driver in drivers] == [typed]
 
 
 @pytest.mark.parametrize("read", _ALL_READS)

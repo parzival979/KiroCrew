@@ -26,12 +26,14 @@ if TYPE_CHECKING:
         _APPROVER_PRESENT,
         _HOST_SEARCH_BUILTIN_TOOLS,
         _READ_ONLY_TOOL_KINDS,
+        _SHARE_TEXT_BUDGET,
         GateTier,
         HookManager,
         HooksConfig,
         SpecBuiltinAllow,
         ToolCall,
         ToolHookResult,
+        _agent_env,
         _app_owns_mcp_server,
         _builtin_app_for_agent,
         _cu_read_only_auto_approve,
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
         sensitive_write_path_refusal,
         share_read_asks,
         share_read_needs_card,
+        shell_word_needs_card,
         target_paths,
         title_is_trusted_mcp_identity,
         untruncated_shell_title,
@@ -1279,21 +1282,31 @@ def _spec_command_granted(call: ToolCall, names: tuple[str, ...]) -> bool:
     both engines read alike and matches it in linear time; any other grants nothing.
     Every file a redirect opens must pass Crew's floors
     (:func:`kiro_crew.platform.redirect_floor.redirects_clear`), and, where a person
-    can answer, one the read-only row's share test (:func:`share_read_needs_card`)
-    leaves to the card, whole or after a ``::`` (PowerShell's ``FileSystem::``),
-    keeps the prompt.
+    can answer, one the read-only row's share test (:func:`share_read_needs_card`; in a
+    turn a person typed, :func:`shell_word_needs_card`, the text it produces too) leaves
+    to the card, whole or after a ``::`` (PowerShell's ``FileSystem::``), keeps the prompt.
     """
     if not call.spec_granted_commands or "execute_bash" not in names or not call.is_shell:
         return False
     from kiro_crew.platform.redirect_floor import redirects_clear
 
-    return _command_matches_any(call.command, call.spec_granted_commands) and redirects_clear(
+    if not _command_matches_any(call.command, call.spec_granted_commands):
+        return False
+    present = _APPROVER_PRESENT.get()
+    # In a typed turn every target of the line shares one environment read and one
+    # text budget, as the read-only row's words do (``reads_unfamiliar_share``).
+    env, room = (_agent_env(), [_SHARE_TEXT_BUDGET]) if present > 1 else (None, None)
+    return redirects_clear(
         call.command,
         call.spec_write_cwd,
-        lambda target: _APPROVER_PRESENT.get()
+        lambda target: present > 0
         and any(
-            share_read_needs_card(name, project_dir=call.session_cwd)
-            for name in (target, target.rsplit("::", 1)[-1])
+            (
+                shell_word_needs_card(name, project_dir=call.session_cwd, env=env, room=room)
+                if present > 1
+                else share_read_needs_card(name, project_dir=call.session_cwd)
+            )
+            for name in dict.fromkeys((target, target.rsplit("::", 1)[-1]))
         ),
     )
 
