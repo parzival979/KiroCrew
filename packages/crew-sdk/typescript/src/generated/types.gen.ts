@@ -597,16 +597,19 @@ export type CreateEntryGrantRequest = {
      */
     chat_titles?: boolean;
     /**
-     * The app's name as the owner wants to read it in the grant list.
+     * The app's name, or the program's, as the owner wants to read it in the grant list.
      */
     client_name: string;
     /**
-     * Left out, 90 (proposal).
+     * Left out, 90 (proposal). For owner_remote, 30 when left out and at most 90.
      */
     expires_in_days?: number;
-    kind: 'entry';
     /**
-     * Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing.
+     * owner_remote (proposed amendment, 2026-12-22) is the owner's own credential.
+     */
+    kind: 'entry' | 'owner_remote';
+    /**
+     * Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing. An owner_remote grant holds responses:write, approvals:answer, bots:manage and owner:read only.
      */
     scopes: Array<string>;
 };
@@ -947,9 +950,9 @@ export type Grant = {
     grant_type?: 'backend' | 'embed';
     id: string;
     /**
-     * remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only.
+     * remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. owner_remote (proposed amendment, 2026-12-22): the owner's own credential for a program on another machine, made with POST /v1/crew/owner/grants on this machine only. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only.
      */
-    kind?: 'remote' | 'local' | 'installed' | 'entry';
+    kind?: 'remote' | 'local' | 'installed' | 'entry' | 'owner_remote';
     last_used_at?: number | null;
     /**
      * Team Crew: the member who granted it.
@@ -2171,6 +2174,13 @@ export type RecallResult = {
          */
         text: string;
     }>;
+};
+
+export type RenewGrantRequest = {
+    /**
+     * Days from now until the grant ends. Left out, 30.
+     */
+    expires_in_days?: number;
 };
 
 /**
@@ -7483,6 +7493,70 @@ export type UpdateOwnerGrantResponses = {
 };
 
 export type UpdateOwnerGrantResponse = UpdateOwnerGrantResponses[keyof UpdateOwnerGrantResponses];
+
+export type RenewOwnerRemoteGrantData = {
+    body: RenewGrantRequest;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * grt_ id
+         */
+        grant_id: string;
+    };
+    query?: never;
+    url: '/v1/crew/owner/grants/{grant_id}/renew';
+};
+
+export type RenewOwnerRemoteGrantErrors = {
+    /**
+     * 400: invalid_request, unsupported_parameter, unsupported_tool_type. For embed-credential endpoints: no quota headers.
+     */
+    400: Error;
+    /**
+     * 401: invalid_token, token_revoked, third_party_disabled. For embed-credential endpoints: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: grant_paused, entitlement_required, insufficient_scope, approval_requires_first_party, tool_not_registered, connector_definition_changed, use_responses_api. For embed-credential endpoints: no quota headers.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found. For embed-credential endpoints: no quota headers.
+     */
+    404: Error;
+    /**
+     * 429: rate_limited, concurrency_limit, quota_exhausted, notification_limited. For embed-credential endpoints: no quota headers.
+     */
+    429: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable. For embed-credential endpoints: no quota headers.
+     */
+    503: Error;
+};
+
+export type RenewOwnerRemoteGrantError = RenewOwnerRemoteGrantErrors[keyof RenewOwnerRemoteGrantErrors];
+
+export type RenewOwnerRemoteGrantResponses = {
+    /**
+     * The grant, its client_id and its new client_secret. The secret is in this answer alone.
+     */
+    200: EntryGrantCreated;
+};
+
+export type RenewOwnerRemoteGrantResponse = RenewOwnerRemoteGrantResponses[keyof RenewOwnerRemoteGrantResponses];
 
 export type ResumeOwnerGrantData = {
     body?: never;

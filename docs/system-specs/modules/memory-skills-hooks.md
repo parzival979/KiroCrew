@@ -11321,7 +11321,9 @@ session record. A persistent delivery captures the registration before queueing,
 then passes that immutable context to its worker and prompt. Closing the parent
 or editing the member's template does not reinterpret an existing registration.
 Malformed identity refuses instead of falling back to Global. Existing ordinary
-Global hooks retain their behavior, and webhook token, signature, owner/app and
+Global hooks retain their behavior (a caller that names no session may register one
+only on a gateway with no `owner_remote` grant on record, see
+[dashboard token auth](dashboard-token-auth.md)), and webhook token, signature, owner/app and
 governance checks remain independent of memory routing.
 
 ### Hook runtime owners (`hooks.py` and `hook_runtime/`)

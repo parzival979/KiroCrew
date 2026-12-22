@@ -43,6 +43,7 @@ from typing import Any, TypeVar
 from aiohttp import web
 
 from kiro_crew.dashboard import crew_api_approval_records as record_file
+from kiro_crew.dashboard import crew_api_owner_remote
 from kiro_crew.dashboard.crew_api_grant_requests import _host_owner_refusal
 
 logger = logging.getLogger(__name__)
@@ -919,13 +920,24 @@ async def decide_approval(request: web.Request) -> web.Response:
         return _error(400, "invalid_request", 'the body must be {"decision": ...}')
     if body["decision"] not in ("allow", "deny"):
         return _error(400, "invalid_request", "decision must be allow or deny")
-    # Token auth set this subject; _host_owner_refusal proved it is the host owner's.
+    remote = crew_api_owner_remote.admitted(request)
+    grants: Any = None
+    if remote is not None:
+        from kiro_crew.dashboard import local_authorization as la
+
+        # Made off the loop and before the answer: it reads the gateway's signing key.
+        grants = await asyncio.to_thread(la.gateway_local_authorization)
+    # Token auth set this subject; _host_owner_refusal proved it is the host owner's, or
+    # names the owner's own remote credential.
     refusal, record = await answer(
         request,
         request.match_info["approval_id"],
         body["decision"] == "allow",
         principal=str(request["user"]),
         operation="crew_api.approvals.decide",
+        still_allowed=(
+            None if remote is None else lambda: not crew_api_owner_remote.stopped(remote, grants)
+        ),
     )
     if refusal:
         return _error(*refusal)
@@ -983,7 +995,7 @@ async def answer(
                 "a security-rule override is allowed from the dashboard only; deny works here",
             )
     if refusal is None and still_allowed is not None and not still_allowed():
-        refusal = (401, "token_revoked", "the app's grant no longer works.")
+        refusal = (401, "token_revoked", "the grant no longer works.")
     if refusal is None and not _answer(state, request, record, allow):
         refusal = (409, "approval_already_resolved", "this approval is not pending")
     outcome = "allowed" if allow and refusal is None else "denied"

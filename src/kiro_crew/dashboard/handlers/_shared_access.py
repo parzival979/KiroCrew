@@ -296,6 +296,11 @@ async def require_owner_dashboard_request(
 
     if is_owner_dashboard_request(request):
         return None
+    # The owner's own credential for another machine, on a route of its list alone.
+    from kiro_crew.dashboard.crew_api_owner_remote import admitted
+
+    if admitted(request) is not None:
+        return None
 
     # SEL is warmed at gateway startup (sel.warm_sel_singleton), so this
     # ``log_api_access`` only enqueues to the writer thread — no thread hop

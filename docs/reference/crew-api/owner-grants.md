@@ -15,7 +15,7 @@ List grants (with usage).
 | Stability | stable |
 | Callers the API defines | The owner, with the owner's own sign-in. |
 
-revoked grants are not listed by default. Served for grants made through local authorization (amendment, 2026-11-24), oldest first. Such a grant is active, paused or gone. Without `status` the list holds the active and the paused ones; `status` active or paused holds those alone, and throttled or revoked holds nothing (proposed in the pause amendments, 2026-12-04). A paused row carries `pause` with `by` and `at`; any other row carries a null `pause`. A grant that has expired, or whose refresh token has run out unused and so can mint no token again, is gone too. Last use and usage are not kept for such a grant, so despite this operation's summary a row carries neither. `created_at` is when the app redeemed its code and the grant began. Each row carries `kind`, `namespace`, `client_id`, `app`, `scopes`, `bots`, `status`, `created_at` and `expires_at`.
+revoked grants are not listed by default. Served for grants made through local authorization (amendment, 2026-11-24), oldest first. Such a grant is active, paused or gone. Without `status` the list holds the active and the paused ones; `status` active or paused holds those alone, and throttled or revoked holds nothing (proposed in the pause amendments, 2026-12-04). A paused row carries `pause` with `by` and `at`; any other row carries a null `pause`. A grant that has expired, or whose refresh token has run out unused and so can mint no token again, is gone too, except that without `status` an expired `owner_remote` grant stays listed, because the owner can renew it (proposed amendment, 2026-12-22). Last use and usage are not kept for such a grant, so despite this operation's summary a row carries neither. `created_at` is when the app redeemed its code and the grant began. Each row carries `kind`, `namespace`, `client_id`, `app`, `scopes`, `bots`, `status`, `created_at` and `expires_at`.
 
 Query parameters:
 
@@ -64,7 +64,7 @@ Errors. The response body is [Error](schemas.md#error); its `error.code` field h
 
 ## POST /v1/crew/owner/grants
 
-Make an entry grant for an app on another machine.
+Make a grant for an app, or the owner's own program, on another machine.
 
 | About | This endpoint |
 |---|---|
@@ -73,7 +73,7 @@ Make an entry grant for an app on another machine.
 | Stability | preview |
 | Callers the API defines | The owner, with the owner's own sign-in. |
 
-Proposed amendment, 2026-12-14. The host owner gives an app that reaches this gateway through its entry port a grant of kind `entry`: its scopes, its Bots and its expiry (`expires_in_days`, 90 when left out, at most 365; both numbers are proposals). The answer carries the grant, its `client_id` and its `client_secret`; the gateway keeps only a digest of the secret, so it is shown once. The app trades them at POST /v1/crew/token for an access token. The grant is listed, paused, resumed and revoked like any other. No entitlement is given to an entry grant. Through the entry port this route is 403 like every Owner route.
+Proposed amendment, 2026-12-14. The host owner gives an app that reaches this gateway through its entry port a grant of kind `entry`: its scopes, its Bots and its expiry (`expires_in_days`, 90 when left out, at most 365; both numbers are proposals). The answer carries the grant, its `client_id` and its `client_secret`; the gateway keeps only a digest of the secret, so it is shown once. The app trades them at POST /v1/crew/token for an access token. The grant is listed, paused, resumed and revoked like any other. No entitlement is given to an entry grant. Through the entry port this route is 403 like every Owner route. Proposed amendment, 2026-12-22. `kind` may also be `owner_remote`: a credential for the owner's own program on another machine. It is made only by a request made directly on this machine; any other is 403 owner_only. `scopes` are of `responses:write`, `approvals:answer`, `bots:manage` and `owner:read`. `expires_in_days` is 30 when left out and at most 90; `bots` and `chat_titles` are 400. Changing `bots`, `entitlements` or `workspace_roots` of such a grant is 422 capability_unavailable: it holds none. Its token is honoured on the entry port only, on a fixed list of routes by scope, Owner routes included; every other route is 403 owner_only.
 
 Request headers:
 
@@ -86,12 +86,12 @@ Request body fields (`application/json`), [CreateEntryGrantRequest](schemas.md#c
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `kind` | `entry` | yes |  |
-| `client_name` | string | yes | The app's name as the owner wants to read it in the grant list. |
-| `scopes` | array of string | yes | Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing. |
+| `kind` | `entry`, `owner_remote` | yes | owner_remote (proposed amendment, 2026-12-22) is the owner's own credential. |
+| `client_name` | string | yes | The app's name, or the program's, as the owner wants to read it in the grant list. |
+| `scopes` | array of string | yes | Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing. An owner_remote grant holds responses:write, approvals:answer, bots:manage and owner:read only. |
 | `bots` | array of string | no | Bots of this Kiro Crew the app may use. Left out, none. |
 | `chat_titles` | boolean | no | Whether a grant that holds the chat list scope lists titles. Left out, it does. |
-| `expires_in_days` | integer (1 to 365) | no | Left out, 90 (proposal). |
+| `expires_in_days` | integer (1 to 365) | no | Left out, 90 (proposal). For owner_remote, 30 when left out and at most 90. |
 
 Response `201`: The grant, its client_id and its client_secret. The secret is in this answer alone.
 
@@ -202,7 +202,7 @@ Response body fields (`application/json`), [Grant](schemas.md#grant):
 | `quota` | [Quota](schemas.md#quota) | no |  |
 | `usage_7d` | array of object | no |  |
 | `monitor` | object | no |  |
-| `kind` | `remote`, `local`, `installed`, `entry` | no | remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. |
+| `kind` | `remote`, `local`, `installed`, `entry`, `owner_remote` | no | remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. owner_remote (proposed amendment, 2026-12-22): the owner's own credential for a program on another machine, made with POST /v1/crew/owner/grants on this machine only. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. |
 | `namespace` | string | no | Stored on every record of local authorization; one fixed value, `default`, today. |
 | `expires_at` | integer or null | no | A local grant only: the latest the grant can last, in Unix seconds. It ends, and leaves the list, earlier when its refresh token runs out unused. Null for an installed App's grant, which lasts while the App is installed (installed Apps amendment, accepted 2026-12-10). |
 
@@ -336,7 +336,7 @@ Response body fields (`application/json`), [Grant](schemas.md#grant):
 | `quota` | [Quota](schemas.md#quota) | no |  |
 | `usage_7d` | array of object | no |  |
 | `monitor` | object | no |  |
-| `kind` | `remote`, `local`, `installed`, `entry` | no | remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. |
+| `kind` | `remote`, `local`, `installed`, `entry`, `owner_remote` | no | remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. owner_remote (proposed amendment, 2026-12-22): the owner's own credential for a program on another machine, made with POST /v1/crew/owner/grants on this machine only. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. |
 | `namespace` | string | no | Stored on every record of local authorization; one fixed value, `default`, today. |
 | `expires_at` | integer or null | no | A local grant only: the latest the grant can last, in Unix seconds. It ends, and leaves the list, earlier when its refresh token runs out unused. Null for an installed App's grant, which lasts while the App is installed (installed Apps amendment, accepted 2026-12-10). |
 
@@ -348,6 +348,67 @@ Errors. The response body is [Error](schemas.md#error); its `error.code` field h
 | 403 | `entitlement_required`, `insufficient_scope`, `approval_requires_first_party`, `tool_not_registered`, `connector_definition_changed`, `use_responses_api`, `grant_paused` | 403: grant_paused, entitlement_required, insufficient_scope, approval_requires_first_party, tool_not_registered, connector_definition_changed, use_responses_api. For embed-credential endpoints: no quota headers. |
 | 404 | `not_found`, `model_not_found` | 404: not_found, model_not_found. For embed-credential endpoints: no quota headers. |
 | 409 | `response_in_progress`, `approval_already_resolved` | 409: response_in_progress, approval_already_resolved. For embed-credential endpoints: no quota headers. |
+| 429 | `rate_limited`, `concurrency_limit`, `quota_exhausted`, `notification_limited` | 429: rate_limited, concurrency_limit, quota_exhausted, notification_limited. For embed-credential endpoints: no quota headers. |
+| 500 | `internal_error` | 500: internal_error. For embed-credential endpoints: no quota headers. |
+| 503 | `instance_unavailable` | 503: instance_unavailable. For embed-credential endpoints: no quota headers. |
+
+## POST /v1/crew/owner/grants/{grant_id}/renew
+
+Give the owner's own remote credential a new secret and expiry.
+
+| About | This endpoint |
+|---|---|
+| Status | Available now: owner only |
+| Tier | Owner |
+| Stability | preview |
+| Callers the API defines | The owner, with the owner's own sign-in. |
+
+Proposed amendment, 2026-12-22. For a grant of kind `owner_remote` only; any other kind is 400. Like making one, it is served only for the host owner and a request made directly on this machine; any other is 403 owner_only. The grant keeps its id, `client_id`, name, scopes and, when it is paused, its pause, so the Bots and turns it made stay its own. The old secret and every access token made with it are refused from the next request. A turn that is running is not stopped. The grant ends `expires_in_days` from now, 30 when left out and at most 90. An expired grant can be renewed; a revoked or unknown one is 404.
+
+Path parameters:
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `grant_id` | string | yes | grt_ id |
+
+Request headers:
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `Crew-API-Version` | string | no | The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old. |
+| `X-Request-Id` | string | no | A caller may supply its own; an id assigned by an intermediary in front of the gateway wins. |
+
+Request body fields (`application/json`), [RenewGrantRequest](schemas.md#renewgrantrequest):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `expires_in_days` | integer (1 to 90) | no | Days from now until the grant ends. Left out, 30. |
+
+Response `200`: The grant, its client_id and its new client_secret. The secret is in this answer alone.
+
+Response headers:
+
+| Name | Type | Description |
+|---|---|---|
+| `X-Request-Id` | string | One id per request, supplied by the caller or an intermediary, or generated by the gateway. Also written to the audit log and the error body. |
+| `Crew-API-Version` | string | The server's minor version, for example 1.3. |
+
+Response body fields (`application/json`), [EntryGrantCreated](schemas.md#entrygrantcreated):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `grant` | [Grant](schemas.md#grant) | yes |  |
+| `client_id` | string | yes |  |
+| `client_secret` | string | yes | Shown in this answer alone. |
+
+Errors. The response body is [Error](schemas.md#error); its `error.code` field holds the code.
+
+| Status | Codes | Notes |
+|---|---|---|
+| 400 | `invalid_request`, `unsupported_parameter`, `unsupported_tool_type` | 400: invalid_request, unsupported_parameter, unsupported_tool_type. For embed-credential endpoints: no quota headers. |
+| 401 | `invalid_token`, `token_revoked`, `third_party_disabled` | 401: invalid_token, token_revoked, third_party_disabled. For embed-credential endpoints: no quota headers. |
+| 403 | `entitlement_required`, `insufficient_scope`, `approval_requires_first_party`, `tool_not_registered`, `connector_definition_changed`, `use_responses_api`, `grant_paused` | 403: grant_paused, entitlement_required, insufficient_scope, approval_requires_first_party, tool_not_registered, connector_definition_changed, use_responses_api. For embed-credential endpoints: no quota headers. |
+| 404 | `not_found`, `model_not_found` | 404: not_found, model_not_found. For embed-credential endpoints: no quota headers. |
 | 429 | `rate_limited`, `concurrency_limit`, `quota_exhausted`, `notification_limited` | 429: rate_limited, concurrency_limit, quota_exhausted, notification_limited. For embed-credential endpoints: no quota headers. |
 | 500 | `internal_error` | 500: internal_error. For embed-credential endpoints: no quota headers. |
 | 503 | `instance_unavailable` | 503: instance_unavailable. For embed-credential endpoints: no quota headers. |

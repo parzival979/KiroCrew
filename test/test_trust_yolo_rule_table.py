@@ -78,6 +78,7 @@ from kiro_crew.providers.base import (
     EVENT_TEXT_CHUNK,
     LLMEvent,
 )
+from kiro_crew.remote_turn import SLOT_PREFIX
 from kiro_crew.security import deny_scope, is_denied, soft_confirm
 from kiro_crew.testing.wait import async_wait_until, finished
 
@@ -147,6 +148,12 @@ _AS_TYPED = {"_agent_started": False, "_turn_actor": "", "_synthetic_payload": F
 _ROUTED = {"raw_params_trusted": True, "shell_classified": True}
 
 OWNER_CHAT = Kind("owner_chat", _TYPED)
+#: A turn of the owner's remote credential (``crew_api_responses._run``).
+OWNER_REMOTE = Kind(
+    "owner_remote_credential",
+    {"_message_is_typed": False, "_commands_off": True, "_expansions_off": True},
+    key=f"{SLOT_PREFIX}1",
+)
 KINDS = (
     OWNER_CHAT,
     Kind("owner_chat_mirrored_to_slack", _TYPED, slack_mirrored=True),
@@ -163,6 +170,7 @@ KINDS = (
     Kind("loop_nudge", _LOOP),
     Kind("subagent_completion", {"_turn_actor": "subagent", "_synthetic_payload": True}),
     Kind("cron_delivery", {"_turn_actor": "cron"}),
+    OWNER_REMOTE,
 )
 
 #: The mode of a chat on neither.
@@ -995,12 +1003,14 @@ _PLAIN = Kind("chat", {})
 
 
 @_cases(_a_card_reply, _an_apps_chat, _a_listed_sender, _a_teammate, _a_channel_message)
+@pytest.mark.parametrize("kind", [_PLAIN, OWNER_REMOTE], ids=lambda kind: kind.name)
 @both_modes
 @pytest.mark.asyncio
 async def test_a_denied_command_on_an_outside_turn_keeps_its_flat_refusal(
-    chat_of, monkeypatch, case, mode
+    chat_of, monkeypatch, case, kind, mode
 ):
-    chat = chat_of(_PLAIN, mode)
+    """Whatever the session: one of the owner's remote credential lends its mode to none."""
+    chat = chat_of(kind, mode)
     chat.slot._session_approvals = {"deny:permissions"}
     await _outside_turn(chat, monkeypatch, case, shell(1, CHMOD))
     assert chat.cards == {}

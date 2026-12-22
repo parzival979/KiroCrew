@@ -23,7 +23,10 @@ An app reads the same ``info`` the owner reads. Its ``capabilities`` lists under
 list ``GET /v1/models`` gives it), and the owner's catalog is never read for it.
 No caller gets a ``quota``: quota is not built. An app's ``limits`` also carry
 ``rate_limit_per_minute``, the requests its grant may make a minute
-(``crew_api_auth.request_limit``); the owner's calls are not counted.
+(``crew_api_auth.request_limit``); the owner's calls are not counted. An ``owner_remote``
+credential's do too, and it is told only the features its own routes serve
+(:data:`REMOTE_FEATURES`). Without the scope that starts a turn it is told of no feature
+and no agent.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from typing import Any, Final
 from aiohttp import web
 
 from kiro_crew.config.paths import data_home
+from kiro_crew.dashboard import crew_api_owner_remote
 from kiro_crew.dashboard.crew_api_auth import OWNER_ONLY_PUBLIC_ROUTES, request_limit
 from kiro_crew.dashboard.crew_api_errors import CREW_API_VERSION, contract_error, request_id_for
 from kiro_crew.dashboard.crew_api_grant_requests import _host_owner_refusal
@@ -72,16 +76,19 @@ SERVED_FEATURES: Final[frozenset[str]] = frozenset(
 )
 #: The served features only the machine owner's routes give: ``false`` to an app.
 OWNER_FEATURES: Final[frozenset[str]] = frozenset({"chat_create", "tool_call_details"})
+#: The served features that a route on ``crew_api_owner_remote.LISTED`` gives a credential
+#: that may start a turn.
+REMOTE_FEATURES: Final[frozenset[str]] = frozenset({"background"})
 
 
-def _agent() -> dict[str, Any]:
-    """One agent's abilities: text and text files in (``input_file``, read by the
-    gateway into the prompt, so every agent takes them), plain text or a
+def _agent(files: bool) -> dict[str, Any]:
+    """One agent's abilities: text and, for a caller that can upload *files*, text files in
+    (``input_file``, read by the gateway into the prompt, so every agent takes them), plain text or a
     ``json_schema`` result out (the gateway gives every such turn its result tool,
     ``crew_api_structured_output``), no reasoning summary. No image: no turn takes
     ``input_image`` yet."""
     return {
-        "input_modalities": ["text", "file"],
+        "input_modalities": ["text", "file"] if files else ["text"],
         "structured_output": True,
         "reasoning_summary": [],
     }
@@ -107,8 +114,14 @@ async def _capabilities(request: web.Request) -> web.Response:
     if denied is not None:
         return denied
     credential = request.get(CREDENTIAL_KEY)
+    remote = crew_api_owner_remote.admitted(request)
+    starts_turns = remote is None or not crew_api_owner_remote.refusal_for(
+        ("POST", "/v1/responses"), remote.scopes
+    )
     # An app's agents come from its grant alone: the owner's catalog is not read.
-    if credential is None:
+    if not starts_turns:
+        models: list[dict[str, Any]] = []
+    elif credential is None:
         models = await usable_models_off_loop()
     else:
         try:
@@ -124,16 +137,18 @@ async def _capabilities(request: web.Request) -> web.Response:
                 request_id_for(request),
             )
     limits: dict[str, int] = {"max_input_bytes": _MAX_PROMPT_BYTES}
-    if credential is not None:
-        limits["rate_limit_per_minute"] = request_limit(credential.rate_limit_per_minute)
+    if (counted := credential or remote) is not None:
+        limits["rate_limit_per_minute"] = request_limit(counted.rate_limit_per_minute)
     served = SERVED_FEATURES if credential is None else SERVED_FEATURES - OWNER_FEATURES
+    if remote is not None:
+        served = REMOTE_FEATURES if starts_turns else frozenset()
     if "chat_create" in served and not await available_to(request):
         served = served - {"chat_create"}
     return web.json_response(
         {
             "api_version": {"current": CREW_API_VERSION},
             "features": {name: name in served for name in FEATURES},
-            "agents": {row["id"]: _agent() for row in models},
+            "agents": {row["id"]: _agent("file_uploads" in served) for row in models},
             "limits": limits,
         }
     )

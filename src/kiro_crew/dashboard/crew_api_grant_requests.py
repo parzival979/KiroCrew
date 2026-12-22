@@ -21,6 +21,7 @@ from aiohttp import web
 
 from kiro_crew.config.loader import KiroCrewConfig
 from kiro_crew.config.resolution import DEGRADED_WHOLE_CONFIG
+from kiro_crew.dashboard import crew_api_owner_remote
 from kiro_crew.dashboard import local_authorization as la
 from kiro_crew.dashboard.crew_api_auth import request_limit
 from kiro_crew.dashboard.crew_api_chat_names import SCOPE, TITLES_FIELD
@@ -116,7 +117,7 @@ _LIMIT_MAX = 100
 
 
 async def _host_owner_refusal(request: web.Request, operation: str) -> web.Response | None:
-    if is_host_owner_dashboard_request(request):
+    if is_host_owner_dashboard_request(request) or crew_api_owner_remote.admitted(request):
         return None
     caller = str(request.get("user") or "unknown")
 
@@ -226,7 +227,8 @@ def _grant(view: dict[str, Any]) -> dict[str, Any]:
 
 async def list_grants(request: web.Request) -> web.Response:
     """The grants that work now, oldest first. A revoked grant is not listed; without
-    ``status`` the active and the paused ones are."""
+    ``status`` the active and the paused ones are, and so is an expired ``owner_remote``
+    one, which the owner can still renew."""
     if (denied := await _host_owner_refusal(request, "crew_api.grants.list")) is not None:
         return denied
     query = request.query
@@ -239,7 +241,9 @@ async def list_grants(request: web.Request) -> web.Response:
     ):
         return _error(400, "invalid_request", f"limit must be 1 to {_LIMIT_MAX}")
     try:
-        views = await asyncio.to_thread(lambda: la.gateway_local_authorization().grants())
+        views = await asyncio.to_thread(
+            lambda: la.gateway_local_authorization().grants(renewable=wanted is None)
+        )
     except (OSError, ValueError, KeyError, TypeError):
         return _error(*_UNAVAILABLE)
     # A local grant is active, paused or gone: throttled and revoked match nothing.
@@ -269,19 +273,24 @@ async def revoke_grant(request: web.Request) -> web.Response:
     grant_id = request.match_info["grant_id"]
     # Token auth set this subject; _host_owner_refusal proved it is the host owner's.
     subject = str(request["user"])
+    # Imported here: the cancel module imports this one.
+    from kiro_crew.dashboard.crew_api_response_cancel import (
+        stop_turns_if_ended,
+        stop_turns_of_grant,
+    )
+
     try:
         revoked = await asyncio.to_thread(
             lambda: la.gateway_local_authorization().revoke_grant(grant_id, caller=subject)
         )
     except Exception:
         # The record cannot be read or written, or the audit row failed.
+        await stop_turns_if_ended(request, grant_id)
         return _error(*_UNAVAILABLE)
     if not revoked:
         return _error(404, "not_found", "no such grant, or it has expired")
     # The grant is revoked whatever happens next. The turns it runs are stopped too;
-    # a stop that raises is logged. Imported here: the cancel module imports this one.
-    from kiro_crew.dashboard.crew_api_response_cancel import stop_turns_of_grant
-
+    # a stop that raises is logged.
     try:
         await stop_turns_of_grant(request, grant_id)
     except Exception:  # noqa: BLE001 - the revoke itself has been written and audited

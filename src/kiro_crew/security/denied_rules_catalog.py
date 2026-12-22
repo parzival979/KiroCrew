@@ -1571,8 +1571,9 @@ BUILTIN_DENIED_RULES: list[DeniedCommandRule] = [
         ),
         category="self-protection",
         description=(
-            "Blocks an interpreter payload that runs 'kirocrew grants approve' or 'kirocrew "
-            "grants resume' through a library call rather than as a shell command -- the "
+            "Blocks an interpreter payload that runs 'kirocrew grants approve', 'kirocrew "
+            "grants resume', 'kirocrew grants create-remote' or 'kirocrew grants "
+            "renew-remote' through a library call rather than as a shell command -- the "
             "CLI name, 'grants' and the verb as adjacent QUOTED arguments, as in "
             "`python -c \"subprocess.run(['kirocrew','grants','approve','greq_1'])\"`, or "
             "all three in one quoted string handed to a call that executes it (an "

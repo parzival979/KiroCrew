@@ -38,6 +38,7 @@ from kiro_crew.dashboard.crew_api_grant_requests import (
 )
 from kiro_crew.dashboard.crew_api_response_cancel import (
     stop_ended_grant_turns_after,
+    stop_turns_if_ended,
     stop_turns_of_grant,
 )
 
@@ -168,8 +169,18 @@ async def update_grant(request: web.Request) -> web.Response:
             "an installed App's Bots, entitlements and work folder follow the App; the grant was "
             "not changed",
         )
+    except la.RemoteGrantField:
+        return _error(
+            422,
+            "capability_unavailable",
+            "an owner_remote grant takes no bots, entitlements or workspace_roots; it was not "
+            "changed. Pause or revoke it to stop it",
+        )
     except Exception:
-        # The record cannot be read or written, or the audit row failed.
+        # The record cannot be read or written, or the audit row failed. A pause that
+        # failed after its write is on record, and asking again would not be a new one.
+        if pause:
+            await stop_turns_if_ended(request, grant_id)
         return _error(*_UNAVAILABLE)
     if changed is None:
         return _error(*_NOT_FOUND)

@@ -1,12 +1,18 @@
-"""``kirocrew grants list|pause|resume|revoke``: the grants apps already hold.
+"""``kirocrew grants list|pause|resume|revoke``: the grants apps already hold, and
+``create-remote`` and ``renew-remote``, for the owner's own program on another machine.
 
-A terminal's way to four Owner routes of the Crew API, with the credential, the calls
+A terminal's way to six Owner routes of the Crew API, with the credential, the calls
 and the checks of :mod:`kiro_crew.cli_grants`:
 
 * ``list`` reads ``GET /v1/crew/owner/grants``, page after page.
 * ``pause`` sends ``PATCH /v1/crew/owner/grants/{grant_id}`` with ``status: paused``.
 * ``resume`` sends ``POST /v1/crew/owner/grants/{grant_id}/resume``.
 * ``revoke`` sends ``DELETE /v1/crew/owner/grants/{grant_id}``.
+* ``create-remote`` sends ``POST /v1/crew/owner/grants`` with ``kind: owner_remote``. It
+  needs a person as the changes below do, has no ``--yes``, asks for the credential's
+  name typed again, and prints the secret once.
+* ``renew-remote`` sends ``POST /v1/crew/owner/grants/{grant_id}/renew`` through the same
+  function, for the new secret and end of one made before.
 
 The gateway does the work and writes its own audit row: these commands hold no second
 copy of a pause, a resume or a revoke.
@@ -43,6 +49,8 @@ _HOUR: Final = 3600
 _DAY: Final = 24 * _HOUR
 #: The ``kind`` of the grant an App the owner turned on holds; it has no expiry.
 _INSTALLED: Final = "installed"
+#: The ``kind`` of the owner's own credential for a program on another machine.
+_REMOTE: Final = "owner_remote"
 _FINAL: Final = "This cannot be undone."
 #: Who paused an installed App's grant when its App was turned off (``pause.by``).
 _APP_OFF: Final = "app_off"
@@ -137,6 +145,8 @@ def _described(row: dict[str, Any], now: float) -> list[str]:
     client_from = (
         "   (the App's installed name)" if installed else f"   ({cli_grants._NOT_VERIFIED})"
     )
+    if row.get("kind") == _REMOTE:
+        app_from, client_from = "the name you gave it", "   (made by this gateway)"
     lines = [
         f"Grant {_shown(row.get('id', ''))}  ({_shown(row.get('status', ''))})",
         "",
@@ -313,7 +323,7 @@ def _pause(args: argparse.Namespace, port: int) -> int:
 
 
 def _resume(args: argparse.Namespace, port: int) -> int:
-    answered, _row = _change(
+    answered, row = _change(
         "resume",
         args,
         port,
@@ -322,7 +332,13 @@ def _resume(args: argparse.Namespace, port: int) -> int:
         settled="active",
     )
     if answered is None:
-        print(f"{_shown(args.grant_id)} is already active.")
+        grant_id = _shown(args.grant_id)
+        ends = row.get("expires_at") if row and row.get("kind") == _REMOTE else None
+        if isinstance(ends, (int, float)) and ends <= time.time():
+            # The list keeps an expired one of these, because it can be renewed.
+            print(f"{grant_id} has ended. Renew it: kirocrew grants renew-remote {grant_id}")
+            return 1
+        print(f"{grant_id} is already active.")
     else:
         print(f"Resumed {_shown(answered.get('id', args.grant_id))}.")
     return 0
@@ -349,4 +365,170 @@ def _revoke(args: argparse.Namespace, port: int) -> int:
     return 0
 
 
-COMMANDS: Final = {"list": _list, "pause": _pause, "resume": _resume, "revoke": _revoke}
+#: What each scope of a remote credential lets its holder do, as the owner reads it.
+_REMOTE_MEANS: Final = {
+    "responses:write": "run turns with any of your Bots and agents, and read those turns",
+    "approvals:answer": "read and answer every approval here, also sub-agent and workflow starts",
+    "bots:manage": "read any Bot by name; make Bots, and change or delete only those",
+    "owner:read": "read your Bots, their goals, and this Crew's version and features",
+}
+
+
+def _remote_terms(name: str, days: int, scopes: list[str]) -> list[str]:
+    """What the owner reads before a remote credential is made or renewed."""
+    lines = [
+        "A credential for your own program on another machine.",
+        "",
+        f"  Name     {_shown(name)}",
+        f"  Ends in  {days} d",
+        "  It may",
+        *(f"    {scope}: {_REMOTE_MEANS.get(scope, '-')}" for scope in scopes),
+        "",
+        "Whoever holds its secret can do this through the entry port until it ends or",
+        "you revoke it; a start it approved goes on. The port needs dashboard.entry_port.",
+    ]
+    if "responses:write" in scopes:
+        lines += [
+            "",
+            "With responses:write alone it can already make a Bot use, without asking, every",
+            "tool you have approved in advance: in the agent's settings, in a hook, or with",
+            "Trust. A Bot with no approval mode set is on Trust. While YOLO is on, whoever has",
+            "the secret can use nearly every tool here without asking. That can include running",
+            "commands and reading files, so what a Bot can read here may be sent out. Give it the",
+            "fewest scopes and days that do, and revoke it when it is no longer used.",
+            "Any other tool waits for an answer.",
+        ]
+        if "approvals:answer" in scopes:
+            lines.append("With approvals:answer it can also allow the tools of its own turns.")
+        else:
+            lines.append("Without approvals:answer only you can answer; with no answer in time the")
+            lines.append("tool is declined. To run with nobody here, give it both scopes.")
+        lines.append("Revoking it stops its turns. They start no sub-agent, job or other session.")
+    return lines
+
+
+def _issue_remote(
+    args: argparse.Namespace,
+    port: int,
+    *,
+    verb: str,
+    words: tuple[str, str],
+    target: tuple[str, str],
+    terms: Callable[[], tuple[str, list[str], str, dict[str, Any]]],
+    lost: str,
+) -> int:
+    """Make or renew an ``owner_remote`` grant and print its secret once.
+
+    *words* are the verb as a question and as done, *target* is what the audit row names,
+    and *terms* gives the credential's name, what the owner reads, the path and the body.
+    One that is asked for and known not to be done leaves one ``denied`` audit row. One
+    whose answer was lost leaves none: the gateway's own row is the record.
+    """
+    ask, done = words
+
+    def refused(reason: str) -> None:
+        cli_grants._audit_refused(target[1], reason, verb, target[0])
+
+    try:
+        cli_grants._refuse_without_a_person(verb, f"{ask}s a credential", f"nothing was {done}")
+        if not 1 <= args.days <= cli_grants.REMOTE_DAYS_MAX:
+            raise _Refused(f"--days must be 1 to {cli_grants.REMOTE_DAYS_MAX}", "bad-days")
+        name, lines, path, body = terms()
+        print("\n".join(lines))
+        try:
+            typed = input(f"\nType the name again to {ask} it: ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            typed = ""
+        if not typed.strip() or typed.strip() != name.strip():
+            raise _Refused(f"not confirmed; nothing was {done}", "not-confirmed")
+        # Minted after the answer: the owner may take longer than a credential lives.
+        token = cli_grants._credential(port)
+    except _Refused as stopped:
+        refused(stopped.reason)
+        raise
+    except BaseException:  # the owner's Ctrl-C, a terminal that closed
+        refused("interrupted")
+        raise
+    unknown = f"the credential may have been {done}, and its secret is lost. {lost}"
+    try:
+        made = cli_grants._call_with(token, port, "POST", path, body)
+    except _Refused as stopped:
+        if stopped.reason in cli_grants._NOT_APPROVED:
+            refused(stopped.reason)
+            raise
+        raise _Refused(f"{stopped}; {unknown}", "outcome-unknown") from stopped
+    except BaseException:  # the owner's Ctrl-C while the gateway answers
+        print(f"Stopped; {unknown}", file=sys.stderr)
+        raise
+    grant = made.get("grant")
+    grant_id = _shown(grant.get("id", "")) if isinstance(grant, dict) else ""
+    print(
+        f"\n{done.capitalize()} {grant_id}. "
+        "The secret is shown only now; keep it in a secret store."
+    )
+    print(f"  client_id      {_shown(made.get('client_id', ''))}")
+    print(f"  client_secret  {_shown(made.get('client_secret', ''))}")
+    print(f"To end it: kirocrew grants revoke {grant_id}")
+    return 0
+
+
+def _create_remote(args: argparse.Namespace, port: int) -> int:
+    scopes = list(dict.fromkeys(args.scope))
+    body = {
+        "kind": _REMOTE,
+        "client_name": args.name,
+        "scopes": scopes,
+        "expires_in_days": args.days,
+    }
+    return _issue_remote(
+        args,
+        port,
+        verb="create-remote",
+        words=("make", "made"),
+        target=("name", args.name),
+        terms=lambda: (args.name, _remote_terms(args.name, args.days, scopes), _GRANTS, body),
+        lost="Check with: kirocrew grants list, and revoke it",
+    )
+
+
+def _renew_remote(args: argparse.Namespace, port: int) -> int:
+    def terms() -> tuple[str, list[str], str, dict[str, Any]]:
+        path = _grant_path(args.grant_id)
+        listed = _grants(cli_grants._credential(port), port)
+        row = next((r for r in listed if r.get("id") == args.grant_id), None)
+        if row is None:
+            raise _Refused("no such credential, or it was revoked; make a new one", "not-found")
+        if row.get("kind") != _REMOTE:
+            raise _Refused("only a credential made with create-remote can be renewed", "wrong-kind")
+        app = row.get("app")
+        name = str(app.get("name", "")) if isinstance(app, dict) else ""
+        lines = _remote_terms(name, args.days, _names(row.get("scopes")))
+        lines += [
+            "",
+            "Its old secret and the tokens made with it stop working at once.",
+            "A turn it is running goes on; to stop that too, pause or revoke it.",
+        ]
+        if row.get("status") == "paused":
+            lines.append("It is paused and stays paused until you resume it.")
+        return name, lines, f"{path}/renew", {"expires_in_days": args.days}
+
+    return _issue_remote(
+        args,
+        port,
+        verb="renew-remote",
+        words=("renew", "renewed"),
+        target=("grant", args.grant_id),
+        terms=terms,
+        lost=f"Run it again: kirocrew grants renew-remote {_shown(args.grant_id)}",
+    )
+
+
+COMMANDS: Final = {
+    "list": _list,
+    "pause": _pause,
+    "resume": _resume,
+    "revoke": _revoke,
+    "create-remote": _create_remote,
+    "renew-remote": _renew_remote,
+}

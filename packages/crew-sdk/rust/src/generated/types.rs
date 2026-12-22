@@ -2517,20 +2517,21 @@ pub struct CreateEntryGrantRequest {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub chat_titles: ::std::option::Option<bool>,
-    #[doc = "The app's name as the owner wants to read it in the grant list."]
+    #[doc = "The app's name, or the program's, as the owner wants to read it in the grant list."]
     pub client_name: CreateEntryGrantRequestClientName,
-    #[doc = "Left out, 90 (proposal)."]
+    #[doc = "Left out, 90 (proposal). For owner_remote, 30 when left out and at most 90."]
     #[serde(
         default,
         deserialize_with = "::json_serde::deserialize_some",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub expires_in_days: ::std::option::Option<::std::num::NonZeroU64>,
+    #[doc = "owner_remote (proposed amendment, 2026-12-22) is the owner's own credential."]
     pub kind: CreateEntryGrantRequestKind,
-    #[doc = "Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing."]
+    #[doc = "Scopes that need no entitlement, except bots:chat and bots:wake. An entry grant cannot hold either yet; a body that asks for one is 400 invalid_request and makes nothing. An owner_remote grant holds responses:write, approvals:answer, bots:manage and owner:read only."]
     pub scopes: ::std::vec::Vec<CreateEntryGrantRequestScopesItem>,
 }
-#[doc = "The app's name as the owner wants to read it in the grant list."]
+#[doc = "The app's name, or the program's, as the owner wants to read it in the grant list."]
 #[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, PartialEq,)]
 #[serde(transparent)]
 pub struct CreateEntryGrantRequestClientName(::std::string::String);
@@ -2587,7 +2588,7 @@ impl<'de> ::serde::Deserialize<'de> for CreateEntryGrantRequestClientName {
             })
     }
 }
-#[doc = "`CreateEntryGrantRequestKind`"]
+#[doc = "owner_remote (proposed amendment, 2026-12-22) is the owner's own credential."]
 #[derive(
     :: serde :: Deserialize,
     :: serde :: Serialize,
@@ -2601,6 +2602,8 @@ impl<'de> ::serde::Deserialize<'de> for CreateEntryGrantRequestClientName {
 pub enum CreateEntryGrantRequestKind {
     #[serde(rename = "entry")]
     Entry,
+    #[serde(rename = "owner_remote")]
+    OwnerRemote,
 }
 impl ::std::convert::TryFrom<&str> for CreateEntryGrantRequestKind {
     type Error = self::error::ConversionError;
@@ -2620,6 +2623,7 @@ impl ::std::fmt::Display for CreateEntryGrantRequestKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Entry => f.write_str("entry"),
+            Self::OwnerRemote => f.write_str("owner_remote"),
         }
     }
 }
@@ -2628,6 +2632,7 @@ impl ::std::str::FromStr for CreateEntryGrantRequestKind {
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "entry" => Ok(Self::Entry),
+            "owner_remote" => Ok(Self::OwnerRemote),
             _ => Err("invalid value".into()),
         }
     }
@@ -4230,7 +4235,7 @@ pub struct Grant {
     )]
     pub grant_type: ::std::option::Option<::std::string::String>,
     pub id: ::std::string::String,
-    #[doc = "remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. Known values: remote, local, installed, entry. Open set: a later server may send others."]
+    #[doc = "remote: issued by the Kiro authorization service; local: local authorization, issued by this gateway. installed (installed Apps amendment, accepted 2026-12-10): made by this gateway when the owner turned an installed App on; no request can choose it. Its client_id is the App's name. owner_remote (proposed amendment, 2026-12-22): the owner's own credential for a program on another machine, made with POST /v1/crew/owner/grants on this machine only. entry (proposed amendment, 2026-12-14): made by this gateway when the host owner gave an app on another machine a grant with POST /v1/crew/owner/grants; its client_id is ent_ and 16 random characters, and its token is honoured on the entry port only. Known values: remote, local, installed, entry, owner_remote. Open set: a later server may send others."]
     #[serde(
         default,
         deserialize_with = "::json_serde::deserialize_some",
@@ -9272,6 +9277,28 @@ pub struct RecallResultResultsItem {
     /// Fields the spec does not list, as the server sent them.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+}
+#[doc = "`RenewGrantRequest`"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+#[serde(deny_unknown_fields)]
+pub struct RenewGrantRequest {
+    #[doc = "Days from now until the grant ends. Left out, 30."]
+    #[serde(
+        default,
+        deserialize_with = "::json_serde::deserialize_some",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub expires_in_days: ::std::option::Option<::std::num::NonZeroU64>,
 }
 #[doc = "Retention: stored responses (with the stream events used to resume), the event index, resolved approvals and uploaded files are all kept 30 days by default; the owner can set `crew_api.retention_days` in the crew settings to 1 to 365 days. Deleting a conversation deletes its responses and events. After the retention period GET returns 404 not_found. Amendment, 2026-11-25, accepted by a maintainer on 2026-12-02: the `crew_api.retention_days` setting is not built yet; a response is kept 30 days."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]

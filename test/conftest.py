@@ -1830,9 +1830,14 @@ def gateway_posts(request, _floor_monkeypatch):
     in its own module on every request. Wrapping that name via
     :func:`_refuse_developer_gateway_opener` covers all of them regardless of how
     they imported ``loopback_urlopen``.
-    """
-    from kiro_crew import mcp_core
 
+    A tool call that names no session asks the gateway one more thing before it starts
+    work: whether a remote credential is on record. The answer here is a gateway without
+    one, in every module; ``test_remote_turn.py`` puts the real question back.
+    """
+    from kiro_crew import mcp_core, remote_turn
+
+    _floor_monkeypatch.setattr(remote_turn, "_gateway_holds_a_record", lambda: False)
     if getattr(request.module, "__name__", "") in _REAL_MCP_POST_MODULES:
 
         def _refuse_network(*args, **kwargs):

@@ -207,6 +207,11 @@ def register(app: web.Application) -> None:
         "/v1/crew/owner/grants/{grant_id}/resume",
         owner_route(crew_api_grant_changes.resume_grant, crew_api_grant_changes.RESUME_OPERATION),
     )
+    # A new secret and expiry for the owner's own remote credential.
+    app.router.add_post(
+        "/v1/crew/owner/grants/{grant_id}/renew",
+        owner_route(crew_api_entry_grants.renew_grant, crew_api_entry_grants.RENEW_OPERATION),
+    )
     app.router.add_post(
         "/v1/crew/owner/grant-requests/{request_id}/decision",
         owner_route(crew_api_grant_requests.decide_grant_request, "crew_api.grant_requests.decide"),

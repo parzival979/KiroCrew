@@ -134,10 +134,11 @@ Endpoints only the owner of this Kiro Crew may call. Every path starts with `/v1
 | [`DELETE /v1/crew/owner/bots/{slug}/goals/key-results/{kr_id}`](owner-bots.md#delete-v1crewownerbotssluggoalskey-resultskr_id) | Remove one of a Bot's key results (Owner view) | Available now: owner only | experimental |
 | [`POST /v1/crew/owner/bots/{slug}/goals/key-results/{kr_id}/restore`](owner-bots.md#post-v1crewownerbotssluggoalskey-resultskr_idrestore) | Put back the key result removed last (Owner view) | Available now: owner only | experimental |
 | [`GET /v1/crew/owner/grants`](owner-grants.md#get-v1crewownergrants) | List grants (with usage) | Available now: owner only | stable |
-| [`POST /v1/crew/owner/grants`](owner-grants.md#post-v1crewownergrants) | Make an entry grant for an app on another machine | Available now: owner only | preview |
+| [`POST /v1/crew/owner/grants`](owner-grants.md#post-v1crewownergrants) | Make a grant for an app, or the owner's own program, on another machine | Available now: owner only | preview |
 | [`PATCH /v1/crew/owner/grants/{grant_id}`](owner-grants.md#patch-v1crewownergrantsgrant_id) | Tighten a grant: lower quota, remove Bots, change sensitivity and notification limit | Available now: owner only | stable |
 | [`DELETE /v1/crew/owner/grants/{grant_id}`](owner-grants.md#delete-v1crewownergrantsgrant_id) | Revoke a grant | Available now: owner only | stable |
 | [`POST /v1/crew/owner/grants/{grant_id}/resume`](owner-grants.md#post-v1crewownergrantsgrant_idresume) | Resume a paused or throttled grant | Available now: owner only | stable |
+| [`POST /v1/crew/owner/grants/{grant_id}/renew`](owner-grants.md#post-v1crewownergrantsgrant_idrenew) | Give the owner's own remote credential a new secret and expiry | Available now: owner only | preview |
 | [`GET /v1/crew/owner/grants/{grant_id}/decisions`](owner-grants.md#get-v1crewownergrantsgrant_iddecisions) | Read the monitor's decision log | Planned | stable |
 | [`GET /v1/crew/owner/grant-requests`](owner-consent.md#get-v1crewownergrant-requests) | List grant requests waiting for consent | Available now: owner only | stable |
 | [`GET /v1/crew/owner/grant-requests/{request_id}`](owner-consent.md#get-v1crewownergrant-requestsrequest_id) | Read one grant request | Available now: owner only | stable |

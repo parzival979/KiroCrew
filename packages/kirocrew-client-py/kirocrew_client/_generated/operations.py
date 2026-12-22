@@ -745,6 +745,16 @@ OPERATIONS: dict[str, Operation] = {
         "available",
         None,
     ),
+    "renew_owner_remote_grant": Operation(
+        "renewOwnerRemoteGrant",
+        "post_v1_crew_owner_grants_grant_id_renew",
+        "POST",
+        "/v1/crew/owner/grants/{grant_id}/renew",
+        "owner",
+        "1b",
+        "available",
+        None,
+    ),
     "resume_owner_grant": Operation(
         "resumeOwnerGrant",
         "post_v1_crew_owner_grants_grant_id_resume",
@@ -3279,7 +3289,7 @@ def list_owner_grants(
 ) -> m.GrantList:
     """List grants (with usage)
 
-    revoked grants are not listed by default. Served for grants made through local authorization (amendment, 2026-11-24), oldest first. Such a grant is active, paused or gone. Without `status` the list holds the active and the paused ones; `status` active or paused holds those alone, and throttled or revoked holds nothing (proposed in the pause amendments, 2026-12-04). A paused row carries `pause` with `by` and `at`; any other row carries a null `pause`. A grant that has expired, or whose refresh token has run out unused and so can mint no token again, is gone too. Last use and usage are not kept for such a grant, so despite this operation's summary a row carries neither. `created_at` is when the app redeemed its code and the grant began. Each row carries `kind`, `namespace`, `client_id`, `app`, `scopes`, `bots`, `status`, `created_at` and `expires_at`.
+    revoked grants are not listed by default. Served for grants made through local authorization (amendment, 2026-11-24), oldest first. Such a grant is active, paused or gone. Without `status` the list holds the active and the paused ones; `status` active or paused holds those alone, and throttled or revoked holds nothing (proposed in the pause amendments, 2026-12-04). A paused row carries `pause` with `by` and `at`; any other row carries a null `pause`. A grant that has expired, or whose refresh token has run out unused and so can mint no token again, is gone too, except that without `status` an expired `owner_remote` grant stays listed, because the owner can renew it (proposed amendment, 2026-12-22). Last use and usage are not kept for such a grant, so despite this operation's summary a row carries neither. `created_at` is when the app redeemed its code and the grant began. Each row carries `kind`, `namespace`, `client_id`, `app`, `scopes`, `bots`, `status`, `created_at` and `expires_at`.
     """
     result: m.GrantList = t.call(
         "GET",
@@ -3303,9 +3313,11 @@ def create_owner_entry_grant(
     crew_api_version: str | None = None,
     x_request_id: str | None = None,
 ) -> m.EntryGrantCreated:
-    """Make an entry grant for an app on another machine
+    """Make a grant for an app, or the owner's own program, on another machine
 
-    Proposed amendment, 2026-12-14. The host owner gives an app that reaches this gateway through its entry port a grant of kind `entry`: its scopes, its Bots and its expiry (`expires_in_days`, 90 when left out, at most 365; both numbers are proposals). The answer carries the grant, its `client_id` and its `client_secret`; the gateway keeps only a digest of the secret, so it is shown once. The app trades them at POST /v1/crew/token for an access token. The grant is listed, paused, resumed and revoked like any other. No entitlement is given to an entry grant. Through the entry port this route is 403 like every Owner route.
+        Proposed amendment, 2026-12-14. The host owner gives an app that reaches this gateway through its entry port a grant of kind `entry`: its scopes, its Bots and its expiry (`expires_in_days`, 90 when left out, at most 365; both numbers are proposals). The answer carries the grant, its `client_id` and its `client_secret`; the gateway keeps only a digest of the secret, so it is shown once. The app trades them at POST /v1/crew/token for an access token. The grant is listed, paused, resumed and revoked like any other. No entitlement is given to an entry grant. Through the entry port this route is 403 like every Owner route.
+
+    Proposed amendment, 2026-12-22. `kind` may also be `owner_remote`: a credential for the owner's own program on another machine. It is made only by a request made directly on this machine; any other is 403 owner_only. `scopes` are of `responses:write`, `approvals:answer`, `bots:manage` and `owner:read`. `expires_in_days` is 30 when left out and at most 90; `bots` and `chat_titles` are 400. Changing `bots`, `entitlements` or `workspace_roots` of such a grant is 422 capability_unavailable: it holds none. Its token is honoured on the entry port only, on a fixed list of routes by scope, Owner routes included; every other route is 403 owner_only.
     """
     result: m.EntryGrantCreated = t.call(
         "POST",
@@ -3386,6 +3398,41 @@ def revoke_owner_grant(
         auth=["bearer"],
         ok={200: m.Deleted},
         errors={401: m.Error, 403: m.Error, 404: m.Error, 429: m.Error, 500: m.Error, 503: m.Error},
+    )
+    return result
+
+
+def renew_owner_remote_grant(
+    t: Transport,
+    grant_id: str,
+    body: m.RenewGrantRequest | dict[str, Any],
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+) -> m.EntryGrantCreated:
+    """Give the owner's own remote credential a new secret and expiry
+
+    Proposed amendment, 2026-12-22. For a grant of kind `owner_remote` only; any other kind is 400. Like making one, it is served only for the host owner and a request made directly on this machine; any other is 403 owner_only. The grant keeps its id, `client_id`, name, scopes and, when it is paused, its pause, so the Bots and turns it made stay its own. The old secret and every access token made with it are refused from the next request. A turn that is running is not stopped. The grant ends `expires_in_days` from now, 30 when left out and at most 90. An expired grant can be renewed; a revoked or unknown one is 404.
+    """
+    result: m.EntryGrantCreated = t.call(
+        "POST",
+        "/v1/crew/owner/grants/{grant_id}/renew",
+        path_params={"grant_id": grant_id},
+        query={},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=body,
+        body_kind="json",
+        auth=["bearer"],
+        ok={200: m.EntryGrantCreated},
+        errors={
+            400: m.Error,
+            401: m.Error,
+            403: m.Error,
+            404: m.Error,
+            429: m.Error,
+            500: m.Error,
+            503: m.Error,
+        },
     )
     return result
 
