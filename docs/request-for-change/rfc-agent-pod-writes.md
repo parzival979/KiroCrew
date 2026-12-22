@@ -1,11 +1,11 @@
 ---
 title: An agent writes to the test pods this host's Dev Fleet pinned
-status: accepted
+status: in-progress
 author: iamwhatever, with Kiro Crew
 created: 2026-12-22
 last-audited: 2026-12-22
 audited-at: 5270253976e
-doc-pr: null
+doc-pr: 57198
 implementation-prs: []
 tracking-issues: [57192]
 supersedes: []
@@ -76,6 +76,24 @@ created for the agent's work, and an agent that cannot drive it cannot test.
 
 ## Design
 
+**Amended in implementation: writes only drive the pod's chats.** Review of the
+core change showed that a pod runs with its owner's real home, so a write outside
+the credential set (`POST /api/file-write`, a skill, an import) lands on this
+host's own agent specs, MCP registry and hooks, which the host then runs outside
+any sandbox. The seam therefore sends a write only when
+`instance_pane_route_class.POD_WRITE_FIELDS` lists it, matched on the literal path
+sent, with the only body fields it may name: send a message (`message`, `slot`;
+sent with `ws=1` and marked software-typed and agent-origin; to a new slot key it
+opens the chat), retitle it (`title`), and set the approval mode
+(`POST /api/chat/mode`: `mode`, `slot`; `normal`, `trust_reads`, `trust`, `yolo`),
+and turn on YOLO for the whole pod (`POST /api/chat/yolo-scope`: `scope`, only
+`gateway`).
+Every other write, a config patch included, is
+`write_not_allowed` and stays the owner's `kirocrew pod api --allow-write`. The
+owner's examples (YOLO or Trust, a new chat, a message) are all on the list. The
+"per-route allowlist" non-goal and the allowlist alternative below are replaced
+by this paragraph; the list needs no pod router because it errs toward refusing.
+
 ### The seam (`apps/pods_sdk.py`)
 
 - `METHODS = READ_METHODS + WRITE_METHODS`, with
@@ -108,7 +126,7 @@ now allows:
 - the held-back line for an update that adds it (`grants_reconsent_pods`).
 
 Each says the app reads and writes a running pod's API as the owner, so an agent
-can drive it (YOLO, chats, messages, settings) with no click, only for a pod on
+can drive its chats (YOLO, chats, messages) with no click, only for a pod on
 this computer running the checkout the app names.
 
 An install that approved `permissions.pods` before this change keeps its
