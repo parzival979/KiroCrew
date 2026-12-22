@@ -43,6 +43,7 @@ import { desktopCapabilityLine, knownDesktopCapabilities } from './desktopCapabi
 import type { DeclaredAgentTool } from './agentTools'
 import { browserVerbLine, knownBrowserVerbs } from './browserVerbs'
 import { knownHarnessRequirements } from './harnessRequirements'
+import { PODS_GRANT_ENTRIES } from './stagedGrants'
 import { usePreviewFlag } from '../../hooks/usePreviewFlag'
 import { PREVIEW_APP_BROWSER_SDK } from '../../utils/previewFlags'
 
@@ -120,7 +121,7 @@ export type TrustAppTarget = Pick<RegistryApp, 'name' | '_registry' | 'origin'> 
   unattended?: boolean
   /** The app declares `permissions.slack`: its own messages in the Slack channels you set up. */
   slack?: boolean
-  /** The app declares `permissions.pods`: a pod's API, and its sign-in link, for a checkout it names. */
+  /** The app declares `permissions.pods`: a pod's API, and its sign-in link, for a checkout it names; on a Linux host without systemd also pod start, restart and delete. */
   pods?: boolean
   /** The app declares `permissions.pullRequests`: reads of a pull request and its checks under the owner's code site sign-in. */
   pullRequests?: boolean
@@ -555,7 +556,7 @@ export function hostApiPaths(name: string, api: unknown): string[] {
  * owner-held entry approved only where the row's dialog lists it and this names it.
  */
 export function listedGrantsConsent(name: string, permissions: { pods?: unknown; api?: unknown } | undefined): Record<string, string[]> {
-  return { pods: permissions?.pods === true ? ['pinnedCheckouts'] : [], api: hostApiPaths(name, permissions?.api) }
+  return { pods: permissions?.pods === true ? [...PODS_GRANT_ENTRIES] : [], api: hostApiPaths(name, permissions?.api) }
 }
 
 /**

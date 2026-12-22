@@ -587,7 +587,7 @@ def install_app(
         )
     try:
         declared = grant_source(manifest)
-        grants = _consented_grant_entries(declared)
+        grants = _consented_grant_entries(declared, held_consent)
         grants["agentTools"] = _card_approved_agent_tools(name, declared, agent_tools_consent)
         # Function-local, so this facade owner gains no module name (``_facade_mirror``).
         from kiro_crew.apps.builtin_owner_held import record_consent

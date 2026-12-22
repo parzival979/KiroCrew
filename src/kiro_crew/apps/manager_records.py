@@ -1329,14 +1329,25 @@ def _card_approved_agent_tools(name: str, declared: Any, consent: Any) -> list[s
     ]
 
 
-def _consented_grant_entries(permissions: Any) -> dict[str, list[str]]:
+def _consented_grant_entries(permissions: Any, shown: Any = None) -> dict[str, list[str]]:
     """What an install or a first registration approves: the declared entries, less
-    every :data:`_OWNER_APPROVED_FAMILIES` family, which starts empty."""
+    every :data:`_OWNER_APPROVED_FAMILIES` family, which starts empty.
+
+    The ``pods`` lifecycle entry (``pods_grant.LIFECYCLE_ENTRY``) is approved only when
+    *shown*, the entries the owner's trust card listed and sent back, names it: a CLI
+    install, a registration and a card rendered by a dashboard from before the entry
+    show no text naming start, restart and delete, so it waits on the app's page.
+    """
+    from kiro_crew.apps.pods_grant import without_unshown_lifecycle  # noqa: PLC0415
+
     declared = _declared_grant_entries(permissions)
-    return {
-        family: [] if family in _OWNER_APPROVED_FAMILIES else entries
-        for family, entries in declared.items()
-    }
+    return without_unshown_lifecycle(
+        {
+            family: [] if family in _OWNER_APPROVED_FAMILIES else entries
+            for family, entries in declared.items()
+        },
+        shown,
+    )
 
 
 def _approved_grants_after_manifest_change(

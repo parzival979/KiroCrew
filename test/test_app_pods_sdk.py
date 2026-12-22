@@ -228,7 +228,8 @@ def test_the_grant_is_an_explicit_only_staged_family() -> None:
     family = pods_grant.GRANT_FAMILY
     assert family in point_grants.point_grant_families()
     assert family in point_grants.explicit_only_grant_families()
-    assert pods_grant.pods_grant_entries({"pods": True}) == {family: [pods_grant.GRANT_ENTRY]}
+    assert pods_grant.pods_grant_entries({"pods": True}) == {family: list(pods_grant.GRANT_ENTRIES)}
+    assert pods_grant.GRANT_ENTRIES == (pods_grant.GRANT_ENTRY, pods_grant.LIFECYCLE_ENTRY)
     for loose in ({"pods": "true"}, {"pods": 1}, {}):
         assert pods_grant.pods_grant_entries(loose) == {family: []}
 
@@ -326,10 +327,71 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert meta is not None
     meta.enabled = True
     manager._write_installed(APP, meta)
-    consent = {pods_grant.GRANT_FAMILY: [pods_grant.GRANT_ENTRY]}
+    consent = {pods_grant.GRANT_FAMILY: list(pods_grant.GRANT_ENTRIES)}
     result = manager.enable_app(APP, grants_consent=consent)
     assert result.ok, result.error
     assert pods.grant_refusal(APP) == ""
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [None, {"pods": ["pinnedCheckouts"]}, {"pods": ["pinnedCheckouts", "detachedLifecycle"]}],
+    ids=["no-card", "older-card", "card"],
+)
+def test_an_install_approves_the_lifecycle_entry_only_when_its_card_showed_it(
+    tmp_path: Path, monkeypatch, shown
+) -> None:
+    """A CLI install, or a card a dashboard rendered before the entry, leaves it waiting."""
+    (tmp_path / "home" / "config.json").write_text(
+        json.dumps({"agent": {"apps_allow_third_party": True}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(execution, "third_party_ceiling_closed", lambda name: None)
+    source = tmp_path / "source" / APP
+    source.mkdir(parents=True)
+    declared = {"name": APP, "version": "1.0.0", "displayName": "Pod app"}
+    declared |= {"description": "runs its pods", "permissions": {"pods": True}}
+    (source / manager.APP_MANIFEST_FILENAME).write_text(json.dumps(declared), encoding="utf-8")
+    assert manager.install_app(source, held_consent=shown).ok
+    stored = manager._read_approved_grants(APP)
+    assert stored is not None
+    family = pods_grant.GRANT_FAMILY
+    want = (
+        list(pods_grant.GRANT_ENTRIES)
+        if shown and len(shown["pods"]) == 2
+        else [pods_grant.GRANT_ENTRY]
+    )
+    assert stored[family] == want
+    row = pods_grant.pods_grant_row(APP, manager.get_app_manifest(APP))["podsGrant"]
+    assert row["staged"] is (len(want) == 1)
+
+
+def test_an_approval_from_before_the_lifecycle_entry_keeps_the_reads_and_asks_again(
+    installed, monkeypatch
+) -> None:
+    """A stored set that holds only the reads' entry: reads go on, ``cli`` waits for the owner.
+
+    The set an install stored before level 105 named ``pinnedCheckouts`` alone. The pod
+    CLI's start, restart and delete need the second entry, so they refuse until the
+    owner approves it on the app's page, where the row reads ``staged``.
+    """
+    family = pods_grant.GRANT_FAMILY
+    assert pods.lifecycle_refusal(APP) == ""
+    assert pods_grant.pods_grant_row(APP, manager.get_app_manifest(APP)) == {
+        "podsGrant": {"approved": True, "staged": False}
+    }
+    stored = manager._read_approved_grants(APP)
+    assert stored is not None
+    assert sorted(stored[family]) == sorted(pods_grant.GRANT_ENTRIES)
+    manager._write_approved_grants(APP, {**stored, family: [pods_grant.GRANT_ENTRY]})
+    assert pods.grant_refusal(APP) == ""
+    assert pods.lifecycle_refusal(APP) == flag_grant.NOT_APPROVED
+    assert pods_grant.pods_grant_row(APP, manager.get_app_manifest(APP)) == {
+        "podsGrant": {"approved": False, "staged": True}
+    }
+    result = manager.enable_app(APP, grants_consent={family: list(pods_grant.GRANT_ENTRIES)})
+    assert result.ok, result.error
+    assert pods.lifecycle_refusal(APP) == ""
+    assert pods_grant.pods_grant_row(APP, manager.get_app_manifest(APP))["podsGrant"]["approved"]
 
 
 @pytest.mark.parametrize("disabled", [True, False], ids=["disabled", "kept"])

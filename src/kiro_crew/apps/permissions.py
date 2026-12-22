@@ -548,7 +548,10 @@ def format_permissions_summary(manifest: AppManifest) -> str:
     if perms.pods:
         lines.append("  Pods:      reads a running pod's API, and gives you a pod's sign-in link")
         lines.append("             when you open it, only for a pod running the checkout it")
-        lines.append("             names; never another clone's pod")
+        lines.append("             names; never another clone's pod. On a Linux host without")
+        lines.append("             systemd also lists pods, reads any pod's status and logs,")
+        lines.append("             starts a pod for a checkout it names, and restarts and")
+        lines.append("             deletes a pod running the checkout it names")
     if perms.pullRequests:
         lines.append("  Pull requests: reads a pull request your code site sign-in can see,")
         lines.append("             with its checks and review comments; never changes one")
