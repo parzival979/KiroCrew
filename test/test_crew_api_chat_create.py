@@ -49,6 +49,7 @@ from kiro_crew.dashboard.server_internal_paths import _STRICT_INTERNAL_API_PATHS
 from kiro_crew.dashboard.server_runtime.crewmate_prune import _register_crewmate_prune_gate
 from kiro_crew.dashboard.slot_persistence import restore_inputs
 from kiro_crew.dashboard.slowloris import reject_compressed_body_middleware
+from kiro_crew.dashboard.state import MAX_LIVE_SLOTS
 from kiro_crew.dashboard.token_auth import token_auth_middleware
 from kiro_crew.history import ConversationLog
 from kiro_crew.relay_client import lease
@@ -670,6 +671,128 @@ async def test_a_chat_list_that_cannot_be_read_makes_nothing(crew, seen, monkeyp
     await crew.post({}, headers=KEY)
 
 
+# ── the ceiling on live chats ────────────────────────────────────────────────
+
+
+def _filled(crew: _Crew, count: int) -> None:
+    """*count* live chats, counted by the gateway's own count and never listed."""
+    for n in range(count):
+        crew.state.begin_slot_construction(f"chat-{n}-1")
+    assert crew.state.live_slot_count() == count
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("live", "status"), [(499, 201), (500, 429), (501, 429)])
+async def test_a_create_stops_at_the_live_chat_ceiling(crew, seen, live, status) -> None:
+    assert MAX_LIVE_SLOTS == 500
+    _filled(crew, live)
+    resp = await crew.http.post(names.PATH, headers=KEY)
+    answer = await resp.json()
+    assert resp.status == status, answer
+    if status == 201:
+        assert crew.state.live_slot_count() == 500
+        return
+    _contract(resp, answer, 429, "concurrency_limit")
+    assert answer["error"]["limit"] == "turns" and answer["error"]["type"] == "rate_limit_error"
+    assert resp.headers["Retry-After"] == str(answer["error"]["retry_after"]) == "5"
+    assert seen == [] and crew.lines() == [] and crew.nothing_kept()
+    assert crew.state._slots == {} and crew.state.live_slot_count() == live
+
+
+@pytest.mark.asyncio
+async def test_two_creates_for_the_last_place_make_one_chat(crew, monkeypatch) -> None:
+    """The first is held in the dashboard's create until the second is in it or answered."""
+    _filled(crew, MAX_LIVE_SLOTS - 1)
+    real = chat_handlers.api_chat_slot_create
+    first_in, second_done = asyncio.Event(), asyncio.Event()
+
+    async def _held(request: web.Request) -> web.StreamResponse:
+        if first_in.is_set():
+            second_done.set()
+        first_in.set()
+        await second_done.wait()
+        return await real(request)
+
+    monkeypatch.setattr(chat_handlers, "api_chat_slot_create", _held)
+    first = asyncio.ensure_future(crew.http.post(names.PATH, headers=KEY))
+    await first_in.wait()
+    second = await crew.http.post(names.PATH, headers={idem.HEADER: "another-chat"})
+    # The place is in the count every other check of the ceiling reads.
+    held = crew.state.live_slot_count()
+    second_done.set()
+    assert ((await first).status, second.status, held) == (201, 429, MAX_LIVE_SLOTS)
+    assert len(crew.state._slots) == 1 and crew.state.live_slot_count() == MAX_LIVE_SLOTS
+
+
+@pytest.mark.asyncio
+async def test_a_registered_chat_and_its_place_are_not_both_counted(crew, monkeypatch) -> None:
+    _filled(crew, MAX_LIVE_SLOTS - 2)
+    real = chat_handlers.api_chat_slot_create
+    made, go = asyncio.Event(), asyncio.Event()
+
+    async def _slow_end(request: web.Request) -> web.StreamResponse:
+        response = await real(request)
+        if not made.is_set():
+            made.set()
+            await go.wait()
+        return response
+
+    monkeypatch.setattr(chat_handlers, "api_chat_slot_create", _slow_end)
+    first = asyncio.ensure_future(crew.http.post(names.PATH))
+    await made.wait()
+    second = await crew.http.post(names.PATH)
+    go.set()
+    assert ((await first).status, second.status) == (201, 201)
+    assert crew.state.live_slot_count() == MAX_LIVE_SLOTS
+
+
+@pytest.mark.asyncio
+async def test_at_the_ceiling_a_retry_gets_its_chat_and_a_close_makes_room(
+    crew, monkeypatch
+) -> None:
+    _filled(crew, MAX_LIVE_SLOTS - 1)
+    first = await crew.post({}, headers=KEY)
+    assert await crew.post({}, headers=KEY) == first
+    other = {idem.HEADER: "another-chat"}
+    await crew.post({}, status=429, headers=other)
+    assert await crew.post({}, headers=KEY) == first
+    assert crew.state.live_slot_count() == MAX_LIVE_SLOTS
+    [key] = crew.state._slots
+    assert (await crew.http.delete(f"/api/chat/slots/{key}")).status == 200
+    # The refusal was not kept for the key.
+    second = await crew.post({}, headers=other)
+    assert second["id"] != first["id"]
+    assert crew.state.live_slot_count() == MAX_LIVE_SLOTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", ["raises", "refused", "after the chat is registered"])
+async def test_a_create_that_fails_gives_its_place_back(crew, monkeypatch, fails) -> None:
+    from kiro_crew import crew_mode
+
+    _filled(crew, MAX_LIVE_SLOTS - 1)
+    held: list[int] = []
+
+    async def _fail(request: web.Request) -> web.StreamResponse:
+        held.append(crew.state.live_slot_count())
+        if fails == "raises":
+            raise RuntimeError("x")
+        body = {"error": "no", "code": "agent_choice_unavailable"}
+        return web.json_response(body, status=409)
+
+    with monkeypatch.context() as broken:
+        if fails == "after the chat is registered":
+            failing = MagicMock(side_effect=RuntimeError("x"))
+            broken.setattr(crew_mode, "stamp_for_switch", failing)
+        else:
+            broken.setattr(chat_handlers, "api_chat_slot_create", _fail)
+        await crew.post({}, status=409 if fails == "refused" else 503, headers=KEY)
+    assert held in ([], [MAX_LIVE_SLOTS])
+    assert crew.state._slots == {}
+    assert crew.state.live_slot_count() == MAX_LIVE_SLOTS - 1
+    await crew.post({}, headers=KEY)
+
+
 # ── who ──────────────────────────────────────────────────────────────────────
 
 
@@ -930,7 +1053,7 @@ ERRORS = {
     "413": {"payload_too_large"},
     "415": {"unsupported_media_type", "unsupported_content_encoding"},
     "422": {"idempotency_key_reused", "capability_unavailable"},
-    "429": {"rate_limited"},
+    "429": {"rate_limited", "concurrency_limit"},
     "500": {"internal_error"},
     "503": {"instance_unavailable", "prune_in_progress"},
 }
