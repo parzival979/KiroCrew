@@ -1596,7 +1596,7 @@ nothing reads either. New code for a member goes to the module that owns it. In
 | `bulk_ingest` | The writer loops of `migrate_from_markdown`, `import_memory` and `promote_episodic_patterns` |
 | `store_bookkeeping` | Record revisions and eligibility (`_record_mutation`, `with_record_metadata`, `_eligible_rows`), the `memory_events` audit trail (`_log_event`, `get_events`, `rotate_events`, `get_rejection_stats`) and the `memory_meta` helpers |
 | `derived_state` | Vector-space currency (the embedding token and the config guard a managed vector is published under) and the invalidation of both resident scoring sets (the semantic one is patched for a keyed write) |
-| `count_cache` | The row counts `memory_stats`, `count_lessons` and `embedding_repair_state` report, and the fact rows V2 recall scans, kept per store under a change token and read again only when it moves (see *Row counts* below) |
+| `count_cache` | The row counts `memory_stats`, `count_lessons` and `embedding_repair_state` report, and the fact rows, fact identities and eligibility rows V2 recall reads, kept per store under a change token and read again only when it moves (see *Row counts* below) |
 | `consolidation_relevance` | What a consolidation pass reads about the rows its bounded semantic table cannot show whole: each row's relevance to the span (`score_consolidation_rows`: one embed of the span's user text against the stored vectors, the chat path's hybrid score, keywords alone without a vector) and the cursor its rotating slice resumes from, the `memory_meta` key `consolidation.semantic_rotation_after` (`consolidation_rotation_cursor`, and the compare-and-set `advance_consolidation_rotation`) |
 
 Beside the facade, and bound the same way, live the owners a runtime module may not
@@ -1653,6 +1653,18 @@ running (`_count_cache_fills`) waits for it and returns its rows, so a burst of 
 on a cold token does one full read. A caller on an event loop thread, or one that
 already holds `_db_lock`, does not wait and takes the non-blocking path; when that path
 misses the lock it reads the facts itself.
+
+**Fact eligibility and identities.** Two more reads of `memory_record_meta` that
+every V2 recall makes over the whole fact population are kept in the same cache.
+`_ineligible_ids` given more ids than `_MAX_SQL_PARAMS` picks them from every
+`MAY_BLOCK` row, read once per change token (entry `may_block`), instead of one
+keyed query per chunk; fewer ids are still looked up by key. Only the rows are kept:
+each call still judges their status and window at its own instant. The fact
+identities `semantic.fact_identities` reads (entry `fact_identities`) are kept as
+before. Both fills are single-flight, like the fact rows, so a recall that finds
+`_db_lock` held waits for it rather than reading the table again. A fetch hands the
+GIL back once per row, so concurrent recalls that each read these tables slow one
+another down by the row.
 
 A runtime function that works on a store takes it as its first argument. Every
 statement it runs, its commits and its `memory_meta` and `memory_events` writes

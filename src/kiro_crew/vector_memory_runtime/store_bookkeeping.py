@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from kiro_crew import memory_recall_filters as recall_filters
 from kiro_crew import memory_record_metadata as record_meta
+from kiro_crew.vector_memory_runtime import count_cache as _count_cache
 
 if TYPE_CHECKING:
     from kiro_crew.vector_memory import VectorMemoryStore
@@ -81,8 +82,24 @@ def _ineligible_ids(
             "SELECT record_id, status, valid_from, valid_until "
             f"FROM memory_record_meta WHERE {predicate}"
         )
+    elif len(unique := list(dict.fromkeys(record_ids))) > _MAX_SQL_PARAMS:
+        # A whole population (every fact a recall scores) would take one keyed query
+        # per chunk, and a fetch hands back the GIL once per row, so concurrent recalls
+        # slow each other down by the row. Read every row that may block once per change
+        # token and pick these ids from it; the window is still judged below, every call.
+        def may_block_rows() -> dict[str, Any]:
+            # Shared between callers: read only.
+            return {
+                row["record_id"]: row
+                for row in self._fetch_all_locked(
+                    "SELECT record_id, status, valid_from, valid_until "
+                    f"FROM memory_record_meta WHERE {predicate}"
+                )
+            }
+
+        held = _count_cache.cached_count(self, "may_block", may_block_rows, single_flight=True)
+        rows = [held[record_id] for record_id in unique if record_id in held]
     else:
-        unique = list(dict.fromkeys(record_ids))
         rows = []
         for start in range(0, len(unique), _MAX_SQL_PARAMS):
             chunk = unique[start : start + _MAX_SQL_PARAMS]
@@ -120,7 +137,8 @@ def _eligible_rows(self: VectorMemoryStore, rows, kind: str) -> list:
     # Only these candidate rows are ever tested against ``blocked``, so scope
     # the ineligibility lookup to their ids: it then goes through the
     # record_id PRIMARY KEY instead of scanning all of memory_record_meta
-    # (which only grows). ``identity in blocked`` is unchanged because
+    # (which only grows); a whole population is picked from the kept MAY_BLOCK
+    # rows instead (``_ineligible_ids``). ``identity in blocked`` is unchanged because
     # ``blocked`` is restricted to ids drawn from these same candidates.
     # A legacy row with no identity carries no metadata and cannot be
     # ranked: recall_evidence drops its non-string id and the payload

@@ -911,7 +911,7 @@ def fact_identities(store: VectorMemoryStore) -> dict[str, dict]:
             for row in rows
         }
 
-    kept = _count_cache.cached_count(store, "fact_identities", read)
+    kept = _count_cache.cached_count(store, "fact_identities", read, single_flight=True)
     return {key: dict(identity) for key, identity in kept.items()}
 
 
