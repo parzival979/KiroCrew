@@ -1752,6 +1752,11 @@ class AcpSessionProvider(LLMProvider):
         self._handle.model_pin_refused = value
 
     @property
+    def model_pin_scoped_out(self) -> str:
+        """The pin this session's start scoped out; see the handle's field."""
+        return self._handle.model_pin_scoped_out
+
+    @property
     def model_pin_partial(self) -> str:
         """The bare model a pair pin landed as — see the handle's field."""
         return self._handle.model_pin_partial
