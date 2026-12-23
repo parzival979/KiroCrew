@@ -13,7 +13,7 @@ import ComputerUseLiveCard, { isComputerUseToolMessage } from '../../pages/chat/
 import { isTurnEnd, opensRunTurn } from '../../pages/chat/groupDisplayItems'
 import type { MessageRenderer } from '../../app-sdk/messageRenderers'
 import type { ChatMessage } from '../../types'
-import { filterCrewmateChat, isCrewmateChatRow } from './crewmateBubbles'
+import { filterCrewmateChat, isCrewmateChatRow, withoutFailedWakeRetries } from './crewmateBubbles'
 
 /** The role a turn's first `browser` call is drawn under in a crewmate's chat. */
 export const CREWMATE_BROWSER_ROLE = 'crewmate_browser_live'
@@ -40,7 +40,7 @@ export function filterCrewmateChatWithLiveCards(messages: ChatMessage[]): ChatMe
       cards[i] = -1
     })
   }
-  for (const m of messages) {
+  for (const m of withoutFailedWakeRetries(messages)) {
     if (opensRunTurn(m)) endTurn()
     const kind = CARD_KINDS.findIndex(k => k.isCall(m))
     if (kind >= 0) {

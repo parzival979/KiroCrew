@@ -249,6 +249,11 @@ GATEWAY_NOTICE_RESOURCE_WAKE_BUDGET_PAUSED = "resource_wake_budget_paused"
 GATEWAY_NOTICE_TERMINAL_OUTPUT_NOT_QUEUED_FULL = "terminal_output_not_queued_full"
 GATEWAY_NOTICE_TERMINAL_OUTPUT_NOT_QUEUED_SECRET = "terminal_output_not_queued_secret"
 
+# A wake from the owner's own program (``dashboard/crew_api_owner_bot_wake``) whose retry or
+# continuation was dropped: its turn failed, or the chat could not go on at once. No args.
+GATEWAY_NOTICE_PROGRAM_WAKE_FAILED = "program_wake_failed"
+GATEWAY_NOTICE_PROGRAM_WAKE_NOT_CONTINUED = "program_wake_not_continued"
+
 #: English fallback ``content`` for the recovery rows above. Plain language: no
 #: "backend", no "hiccup" (the parity test lints every ``GATEWAY_*_TEXT``).
 GATEWAY_CONNECTION_LOST_RETRYING_TEXT = "⟳ Connection lost — retrying…"
@@ -269,6 +274,8 @@ GATEWAY_TERMINAL_OUTPUT_NOT_QUEUED_FULL_TEXT = (
 GATEWAY_TERMINAL_OUTPUT_NOT_QUEUED_SECRET_TEXT = (
     "Paste the output yourself if the agent needs it. It looked like a password or key."
 )
+GATEWAY_PROGRAM_WAKE_FAILED_TEXT = "This bot failed your program's request and won't retry. Check the work, then have your program send it again."
+GATEWAY_PROGRAM_WAKE_NOT_CONTINUED_TEXT = "This bot stopped before finishing your program's request. Check the work, then have your program send it again."
 
 
 def gateway_notice_meta(token: str, **args: str | int | float) -> dict[str, object]:

@@ -682,6 +682,28 @@ describe('the status rows composed outside the dashboard', () => {
   })
 })
 
+describe('the rows for a program wake that is not run again', () => {
+  const FAILED = "This bot failed your program's request and won't retry. Check the work, then have your program send it again."
+  const HELD = "This bot stopped before finishing your program's request. Check the work, then have your program send it again."
+  const row = (role: string, notice: string) => msg(role, { content: `fallback prose for ${notice}`, meta: { notice } } as Partial<ChatMessage>)
+  const legacy = (role: string, content: string) => msg(role, { content })
+
+  it.each([
+    ['error', 'program_wake_failed', FAILED, { card: 'error', text: FAILED }],
+    ['notice', 'program_wake_not_continued', HELD, { card: 'notice', text: HELD, tone: 'info' }],
+  ] as const)('draws %s %s from its token and from its words alone', (role, token, words, drawn) => {
+    expect(resolveGatewayNotice(row(role, token), [], 0)).toEqual(drawn)
+    expect(resolveGatewayNotice(legacy(role, words), [], 0)).toEqual(drawn)
+  })
+
+  it('ends the wait of the retry row above a failed wake', () => {
+    const retrying = row('error', 'transient_retrying')
+    const rows = [retrying, row('error', 'program_wake_failed')]
+    expect(resolveGatewayNotice(retrying, rows, 0)?.tone).toBe('info')
+    expect(resolveGatewayNotice(retrying, [retrying], 0)?.tone).toBe('warn')
+  })
+})
+
 describe('wire parity with the gateway constants', () => {
   // `TRANSIENT_NOTICE_<NAME>` in chat_utils.py and `GATEWAY_NOTICE_<NAME>` in
   // gateway_notice.py, at column 0, its value bare or in parentheses (the META_KEY

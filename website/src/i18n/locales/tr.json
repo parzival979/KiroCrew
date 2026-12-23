@@ -11788,7 +11788,9 @@
         "work_in_progress_ended": "Bu tur, model işin hâlâ sürdüğünü söyledikten sonra sona erdi. Bir Stop kancası açıkça sınırlı bir devam istemediği sürece, tamamlanan bu turdan başka ana ajan adımı çalıştırılmaz. Varsa ayrı olarak gösterilen alt ajanlar veya izleyici döngüleri kendi başlarına devam eder; aksi takdirde sürdürmek için bir mesaj gönderin.",
         "workflow_no_reply": "Kiro Agent bu sohbette iş akışına yanıt vermedi.",
         "terminal_output_not_queued_full": "Ajanın ihtiyacı varsa komutun çıktısını mesajına yapıştır.",
-        "terminal_output_not_queued_secret": "Ajanın ihtiyacı varsa çıktıyı kendin yapıştır. Bir parola ya da anahtara benziyordu."
+        "terminal_output_not_queued_secret": "Ajanın ihtiyacı varsa çıktıyı kendin yapıştır. Bir parola ya da anahtara benziyordu.",
+        "program_wake_failed": "Programınızın bu Bot'a gönderdiği istek başarısız oldu ve yeniden denenmeyecek. Önce işi kontrol edin, sonra programın isteği yeniden göndermesini sağlayın.",
+        "program_wake_not_continued": "Bu Bot, programınızın isteğini bitirmeden durdu. Önce işi kontrol edin, sonra programın isteği yeniden göndermesini sağlayın."
       },
       "initialPrompt": {
         "copied": "Kopyalandı",
