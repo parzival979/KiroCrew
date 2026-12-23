@@ -106,7 +106,7 @@ Response body fields (`application/json`), [ChatSummary](schemas.md#chatsummary)
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | string | yes | Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. Only the chat list, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it. |
+| `id` | string | yes | Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. Only the chat list, PATCH /v1/crew/chats/{chat_id}, GET /v1/crew/chats/{chat_id}/items, GET /v1/crew/chats/{chat_id}/stream, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it. |
 | `object` | `chat` | yes |  |
 | `instance` | string | yes | The Kiro Crew the chat runs on, as GET /v1/crew/info names it, an id from the list's instances. |
 | `title` | string or null | yes | Redacted, then cut to 80 characters. Written from the chat's first messages, so it can repeat a path, a name or an identifier from them. Null while the grant's chat_titles is off, and for a chat with no title yet. |
@@ -118,6 +118,7 @@ Response body fields (`application/json`), [ChatSummary](schemas.md#chatsummary)
 | `last_activity_at` | [Timestamp](schemas.md#timestamp) or null | yes |  |
 | `status` | string | yes | An open set; a client reads a value it does not know as idle. needs_approval: a tool call waits for the user's answer. needs_input: the agent asked a question. needs_choice: the agent's reply ends with options. running: a turn runs. idle: none of these. When more than one holds, the first in this order. |
 | `last_speaker` | `user`, `agent`, `null` | yes | Who wrote the newest message of the chat's conversation; null before either did. |
+| `crew` | [ChatSummaryCrew](schemas.md#chatsummarycrew) | no |  |
 
 Errors. The response body is [Error](schemas.md#error); its `error.code` field holds the code.
 
@@ -134,6 +135,82 @@ Errors. The response body is [Error](schemas.md#error); its `error.code` field h
 | 429 | `rate_limited` | 429: rate_limited, too many Idempotency-Key results are kept for this caller. Nothing was created. |
 | 500 | `internal_error` | 500: internal_error. For embed-credential endpoints: no quota headers. |
 | 503 | `instance_unavailable`, `prune_in_progress` | 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers. |
+
+## PATCH /v1/crew/chats/{chat_id}
+
+Rename a chat, or change its agent or its language model.
+
+| About | This endpoint |
+|---|---|
+| Status | Available now: owner only |
+| Tier | Public |
+| Stability | preview |
+| Callers the API defines | The owner, with the owner's own sign-in. |
+
+Amendment, 2026-12-23, proposed: (1) The machine owner changes one thing about one chat: its title, the agent or Bot that runs it (model), or its language model (llm). No scope serves it to an app. The approval mode is not changed here. (2) The chat ids are exactly the ones GET /v1/crew/chats lists to the caller now; any other id, a closed chat's included, is 404 not_found. (3) Each change takes the dashboard's own path, and what the dashboard refuses is refused here. A title is stricter: one over 200 characters or with a control character is 400 invalid_request, not cut. A model GET /v1/models does not list is 404 model_not_found. (4) While a turn runs, a change of model is 409 turn_in_flight, and a change of llm is taken: crew.deferred is true, and the new language model starts with the next turn. (5) The 200 comes only once the change is saved. When the save is not confirmed the answer is 503: a new title or language model can already show in the dashboard, and a retry with the same body is safe. (6) Two changes at once are applied one after the other, and the last one stands; the answer to the first can already show the second.
+
+Path parameters:
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `chat_id` | string | yes | A chat id GET /v1/crew/chats lists to the caller. |
+
+Request headers:
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `Crew-API-Version` | string | no | The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old. |
+| `X-Request-Id` | string | no | A caller may supply its own; an id assigned by an intermediary in front of the gateway wins. |
+
+Request body fields (`application/json`), [UpdateChatRequest](schemas.md#updatechatrequest):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | no | The chat's new name, 1 to 200 characters once the spaces around it are removed, with no control character. A longer one is refused, not cut. |
+| `model` | string | no | The agent or Bot that runs the chat from now on, an id GET /v1/models lists; never the language model. The one it already runs changes nothing. |
+| `llm` | string | no | The language model, an id the chat's agent engine knows. An empty string follows the default. |
+
+Response `200`: The chat after the change, with `crew`: the language model it is set to, and whether that one waits for the running turn to end.
+
+Response headers:
+
+| Name | Type | Description |
+|---|---|---|
+| `X-Request-Id` | string | One id per request, supplied by the caller or an intermediary, or generated by the gateway. Also written to the audit log and the error body. |
+| `Crew-API-Version` | string | The server's minor version, for example 1.3. |
+
+Response body fields (`application/json`), [ChatSummary](schemas.md#chatsummary):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. Only the chat list, PATCH /v1/crew/chats/{chat_id}, GET /v1/crew/chats/{chat_id}/items, GET /v1/crew/chats/{chat_id}/stream, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it. |
+| `object` | `chat` | yes |  |
+| `instance` | string | yes | The Kiro Crew the chat runs on, as GET /v1/crew/info names it, an id from the list's instances. |
+| `title` | string or null | yes | Redacted, then cut to 80 characters. Written from the chat's first messages, so it can repeat a path, a name or an identifier from them. Null while the grant's chat_titles is off, and for a chat with no title yet. |
+| `model` | string or null | yes | The agent or Bot that runs the chat, as an id GET /v1/models lists to the owner; never the LLM. Null when the chat runs an agent that list does not hold. |
+| `parent_id` | string or null | yes | The id of the listed chat that opened this one; null for a top-level chat or a parent this list does not show. |
+| `conductor` | boolean | yes | True on a Crew Mode conductor. |
+| `created_at` | [Timestamp](schemas.md#timestamp) or null | yes | The live slot's creation time, including for a hydrated legacy chat; null when that time is unavailable or invalid. |
+| `last_turn_at` | [Timestamp](schemas.md#timestamp) or null | yes |  |
+| `last_activity_at` | [Timestamp](schemas.md#timestamp) or null | yes |  |
+| `status` | string | yes | An open set; a client reads a value it does not know as idle. needs_approval: a tool call waits for the user's answer. needs_input: the agent asked a question. needs_choice: the agent's reply ends with options. running: a turn runs. idle: none of these. When more than one holds, the first in this order. |
+| `last_speaker` | `user`, `agent`, `null` | yes | Who wrote the newest message of the chat's conversation; null before either did. |
+| `crew` | [ChatSummaryCrew](schemas.md#chatsummarycrew) | no |  |
+
+Errors. The response body is [Error](schemas.md#error); its `error.code` field holds the code.
+
+| Status | Codes | Notes |
+|---|---|---|
+| 400 | `invalid_request` | 400: invalid_request, a body that does not hold exactly one of the fields, or a value the field does not take. model_unavailable or model_switch_refused, the chat's agent engine does not serve the language model or refused it. |
+| 401 | `invalid_token`, `token_revoked`, `third_party_disabled` | 401: invalid_token, token_revoked, third_party_disabled. Carries X-Crew-Quota-* on delegated-credential requests. |
+| 403 | `owner_only` | 403: owner_only, a caller that is not the machine owner: an app credential, a person the owner let into a Shared Crew, or any other dashboard caller. |
+| 404 | `not_found`, `model_not_found`, `idempotency_result_gone` | 404: not_found, model_not_found, idempotency_result_gone (amendment, 2026-12-03, proposed). Carries X-Crew-Quota-* on delegated-credential requests. |
+| 409 | `turn_in_flight` | 409: the chat cannot take the change now, and nothing was changed. turn_in_flight, slot_subagents_running, background_jobs_running or session_rebound: something runs in the chat, or changed it at the same time; send it again later. member_thread_agent_pinned, member_session_pinned, crew_mode_locked and the other codes the RFC's error table names: the chat stays on its own agent. chat_read_only: the chat only shows a saved run. |
+| 413 | `payload_too_large` | 413: payload_too_large. Carries X-Crew-Quota-* on delegated-credential requests. |
+| 415 | `unsupported_media_type` | 415: unsupported_media_type, the Content-Type of the body is not JSON. Nothing was changed. |
+| 429 | `rate_limited`, `concurrency_limit`, `quota_exhausted`, `notification_limited` | 429: rate_limited, concurrency_limit, quota_exhausted, notification_limited. Carries X-Crew-Quota-* on delegated-credential requests. |
+| 500 | `internal_error` | 500: internal_error. Carries X-Crew-Quota-* on delegated-credential requests. |
+| 503 | `instance_unavailable` | 503: instance_unavailable. Carries X-Crew-Quota-* on delegated-credential requests. |
 
 ## GET /v1/crew/chats/{chat_id}/items
 

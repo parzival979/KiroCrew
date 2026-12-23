@@ -163,8 +163,9 @@ class SlotAgentSwitchCaller(NamedTuple):
     #: no-await section before the selection is published). A channel caller
     #: whose gates can close during the awaits above (an operator turning the
     #: channel off, archiving it, removing the user) passes it, so a closed gate
-    #: refuses the switch instead of committing it. None for the dashboard's
-    #: own doors, whose per-request checks already ran.
+    #: refuses the switch instead of committing it. The Crew API passes whether the
+    #: chat is still the one asked for, to the model switch too. None for the
+    #: dashboard's own doors, whose per-request checks already ran.
     still_permitted: Callable[[], bool] | None = None
 
     @classmethod

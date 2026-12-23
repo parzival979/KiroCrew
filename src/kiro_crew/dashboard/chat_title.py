@@ -1014,6 +1014,7 @@ async def _persist_title(
     slot: _ChatSlot,
     *,
     still_current: Callable[[], bool] | None = None,
+    require_write: bool = False,
 ) -> bool:
     """Save the slot title (and its provenance) to the conversation history file.
 
@@ -1036,6 +1037,8 @@ async def _persist_title(
     caller's slot-identity predicate, checked inside the metadata write lock so
     a write for a slot that has left its key is refused; the app request and
     the auto-title and refresh tasks pass it, other callers leave it unset.
+    ``require_write`` answers ``False`` too for a legacy file that starts with a
+    message: it has no metadata line, so the write is skipped until a full save.
 
     WRITE-ORDER GUARD: two concurrent persists (a background titler's and a
     manual rename's) race on worker threads, and flock acquisition order is
@@ -1126,6 +1129,7 @@ async def _persist_title(
                 history_key,
                 fields,
                 _fold_memory_mode,
+                require_write=require_write,
                 after_commit_under_lock=lambda: _record_pending_memory_mode(
                     pending_mode_slot, fields.get("memory_mode", "persistent")
                 ),
