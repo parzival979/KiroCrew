@@ -956,12 +956,9 @@ def _start_app_backend_body(app_name: str, manifest: Any) -> AppProcess | None:
     # only; no app-specific env is set here. The host rules are
     # ``gateway_origin.loopback_gateway_origin``'s, shared with ``AppContext``.
     gateway_origin = _loopback_gateway_origin()
-    # The origin and its proof go to every app, marker or not, as before: an app outside
-    # this repository can read the gateway's port from it and sign in with the gateway's
-    # local secret, which needs no app token. Whether the audit route works is a separate
-    # question (``KIROCREW_SEL_ROUTE`` below): the route needs the app token, and the
-    # gateway mints that only for an app that holds the owner-enable marker
-    # (``token_auth.validate_app_secret``).
+    # The origin and its proof go to every app, marker or not, as on main: a client outside
+    # this repository finds the gateway with them and needs no app token. The audit route
+    # does need it (minted only with the marker), so it has its own signal below.
     # circular import: host_exec_grants -> manager -> backend
     from kiro_crew.apps.host_exec_grants import host_exec_granted
 
@@ -1031,10 +1028,9 @@ def _start_app_backend_body(app_name: str, manifest: Any) -> AppProcess | None:
                 gateway_origin.encode("utf-8"),
                 hashlib.sha256,
             ).hexdigest()
-    # The audit route, and the key mask that goes with it, rest on this one signal: the
-    # marker (the app token), the origin (where to post) and the secret (who is posting)
-    # must all be there. ``sel_client``, ``sel_trust_root`` and the mask below read it
-    # and nothing else, so an origin given for any other use never hides the key.
+    # The audit route and the key mask rest on this one signal: marker (app token), origin
+    # (where to post) and secret (who posts). ``sel_client``, ``sel_trust_root`` and the
+    # mask below read it and nothing else.
     if _has_marker and gateway_origin and _proxy_secret:
         env[KIROCREW_SEL_ROUTE_ENV] = "1"
     else:

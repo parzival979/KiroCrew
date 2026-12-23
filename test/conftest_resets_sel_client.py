@@ -17,6 +17,7 @@ def _settle_and_forget_sel_route_clients() -> None:
     if routes_module is not None:
         routes_module._written.clear()
         routes_module._inflight.clear()
+        routes_module._writes_in_flight = 0
         routes_module._buckets.clear()
     client_module = sys.modules.get("kiro_crew.apps.sel_client")
     if client_module is None:

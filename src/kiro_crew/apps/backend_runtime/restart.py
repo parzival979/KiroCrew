@@ -211,7 +211,9 @@ def _restart_exited_backend(ap: AppProcess, returncode: int | None) -> bool:
                 proc = ap.proc
                 if _processes.get(app_name) is not ap:
                     identity_moved = True
-                elif proc is None or proc.poll() is None:
+                elif ap.stop_refused or proc is None or proc.poll() is None:
+                    # A refused stop put this record back because something it started may
+                    # still be serving: nothing is spawned beside it (``stop_refused``).
                     return False
                 else:
                     previous_attempts = _restart_attempts.get(app_name, 0)
@@ -315,7 +317,7 @@ def _restart_exited_backend(ap: AppProcess, returncode: int | None) -> bool:
                     proc = ap.proc
                     if _processes.get(app_name) is not ap:
                         post_wait_identity_moved = True
-                    elif proc is None or proc.poll() is None:
+                    elif ap.stop_refused or proc is None or proc.poll() is None:
                         return False
                     else:
                         # The dead record is swapped for a restart-owned STARTING

@@ -430,3 +430,37 @@ def test_the_reservation_cleanup_leaves_a_record_that_replaced_it_in_place(
     assert len(successor) == 1
     with bmod._lock:
         assert bmod._processes.get(_APP) is successor[0], "the cleanup removed the successor"
+
+
+@pytest.mark.parametrize(
+    "refused_after_backoff", [False, True], ids=["refused-first", "refused-in-backoff"]
+)
+def test_a_crash_restart_does_not_spawn_beside_a_refused_stops_survivor(
+    restart_env: AppProcess, monkeypatch: pytest.MonkeyPatch, refused_after_backoff: bool
+) -> None:
+    """A refused stop puts the record back with ``stop_refused``; the health watch's
+    crash restart must leave it and its pid row alone, as a start does."""
+    forgotten: list[Any] = []
+    monkeypatch.setattr(bmod, "_forget_app_pid_if", lambda *a: forgotten.append(a))
+    monkeypatch.setattr(
+        bmod, "_drain_exited_root_tree", lambda *_a: pytest.fail("a refused stop was drained")
+    )
+    monkeypatch.setattr(
+        bmod, "_start_app_backend_body", lambda *_a: pytest.fail("a refused stop was spawned over")
+    )
+    if refused_after_backoff:
+        # The stop is refused while the restart waits out its backoff delay.
+        def _wait(_delay: float) -> bool:
+            restart_env.stop_refused = True
+            return False
+
+        monkeypatch.setattr(
+            bmod, "shutdown_event", SimpleNamespace(is_set=lambda: False, wait=_wait)
+        )
+    else:
+        restart_env.stop_refused = True
+
+    assert bmod._restart_exited_backend(restart_env, 1) is False
+    with bmod._lock:
+        assert bmod._processes.get(_APP) is restart_env, "the refused record was removed"
+    assert forgotten == [], "the survivor's pid row was forgotten"
