@@ -59,6 +59,7 @@ from kiro_crew.weixin.client import (
     RETRY_DELAY_SECONDS,
     SESSION_EXPIRED_ERRCODE,
     ContextTokenStore,
+    SyncCursorStore,
     WeixinClient,
     protocol_error_code,
 )
@@ -136,6 +137,7 @@ class WeixinTransport(MessagingTransport):
         allowed_user_ids: Iterable[str] = (),
         dm_policy: str = "allowlist",
         dispatch: DispatchFn | None = None,
+        cursor_store: SyncCursorStore | None = None,
     ) -> None:
         self._client = client
         self._account_id = account_id
@@ -164,7 +166,12 @@ class WeixinTransport(MessagingTransport):
         # The turns the poll started: each runs on its own task so the next
         # getupdates (a /stop, another sender) goes out while a turn is live.
         self._dispatch_tasks: set[asyncio.Task[None]] = set()
+        # The getupdates cursor resumes from the last run's position (loaded in
+        # connect()), so a restart does not poll with an empty cursor and replay
+        # answered messages. ``_saved_buf`` is the cursor last written to disk.
+        self._cursor_store = cursor_store
         self._sync_buf = ""
+        self._saved_buf = ""
         self._seen: dict[str, float] = {}
         self._running = False
         # Optional observer called with (connected, error) when the poll loop
@@ -408,6 +415,9 @@ class WeixinTransport(MessagingTransport):
         # grows with the number of DM peers. Doing it inline would stall gateway
         # startup (and the heartbeat) behind unbounded disk I/O.
         await asyncio.to_thread(self._ctx.restore, self._account_id)
+        if self._cursor_store is not None:
+            self._sync_buf = await asyncio.to_thread(self._cursor_store.load, self._account_id)
+            self._saved_buf = self._sync_buf
         self._running = True
         self._poll_task = asyncio.create_task(self._poll_loop())
         self._client._poll_task = self._poll_task
@@ -442,6 +452,20 @@ class WeixinTransport(MessagingTransport):
             # cancels the turns it started and waits for their cleanup, which is
             # what hands each session back; a loop that just stops lets them finish.
             await self._stop_dispatches(cancel=cancelled)
+
+    async def _save_cursor(self) -> None:
+        """Write the cursor to disk once this poll's messages have reached dispatch.
+
+        Saved after the batch, so a restart never skips a message no turn was
+        started for; a turn that was started is not run again (at most once). A
+        failed write is retried after the next poll, even when the cursor is
+        unchanged. Off the loop, like the reply-context write in ``_admit``.
+        """
+        buf = self._sync_buf
+        if self._cursor_store is None or not buf or buf == self._saved_buf:
+            return
+        if await asyncio.to_thread(self._cursor_store.save, self._account_id, buf):
+            self._saved_buf = buf
 
     def _report_state(self, connected: bool, error: str) -> None:
         """Tell the dashboard badge observer, if any; an observer error never escapes."""
@@ -560,6 +584,7 @@ class WeixinTransport(MessagingTransport):
                     finally:
                         if task is not None:
                             self._client._handler_tasks.discard(task)
+                await self._save_cursor()
                 failures = 0
             except asyncio.CancelledError:
                 # Propagate: cancellation is shutdown, and swallowing it here

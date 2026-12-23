@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from kiro_crew.atomic_write import replace_with_retry
+from kiro_crew.atomic_write import atomic_write, replace_with_retry
 from kiro_crew.http_proxy import env_or_system_proxy, proxy_for_url
 
 logger = logging.getLogger(__name__)
@@ -193,6 +193,51 @@ class ContextTokenStore:
             _atomic_json_write(self._path(account_id), payload)
         except Exception as exc:
             logger.warning("weixin: failed to persist reply context for %s: %s", _safe_id(account_id), exc)
+
+
+class SyncCursorStore:
+    """Disk-backed ``getupdates`` cursor (``get_updates_buf``), one per account.
+
+    The first poll after a gateway start sends the saved cursor instead of an
+    empty one, which would restart the sync and redeliver messages the last run
+    already answered. The file is owner-only (0600).
+    """
+
+    def __init__(self, home: str) -> None:
+        # No mkdir here: the store is built on the event loop, and save()'s
+        # atomic_write creates the folder off it.
+        self._root = Path(home) / "weixin" / "accounts"
+
+    def _path(self, account_id: str) -> Path:
+        return self._root / f"{account_id}.sync.json"
+
+    def load(self, account_id: str) -> str:
+        """The saved cursor, or ``""`` when none is saved or the file is unreadable."""
+        path = self._path(account_id)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return ""
+        except Exception as exc:
+            logger.warning(
+                "weixin: failed to restore sync cursor for %s: %s", _safe_id(account_id), exc
+            )
+            return ""
+        cursor = data.get("get_updates_buf") if isinstance(data, dict) else None
+        return cursor if isinstance(cursor, str) else ""
+
+    def save(self, account_id: str, cursor: str) -> bool:
+        """Write *cursor*; False (logged) when the write failed."""
+        try:
+            atomic_write(
+                self._path(account_id), json.dumps({"get_updates_buf": cursor}), mode=0o600
+            )
+        except Exception as exc:
+            logger.warning(
+                "weixin: failed to persist sync cursor for %s: %s", _safe_id(account_id), exc
+            )
+            return False
+        return True
 
 
 class TypingTicketCache:
