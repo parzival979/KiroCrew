@@ -73,7 +73,9 @@ plain public build:
   cause. A Node the nodejs.org installers or Homebrew put in `/usr/local/bin` or
   `/opt/homebrew/bin` is found by the next chat; one a version manager (nvm, fnm)
   installs after the gateway started sits in a per-version directory that
-  `env.node_all_bin_dirs` scans once per process, so it is found after a restart.
+  `env.node_all_bin_dirs` scans once per process, so it is found after **Check again**
+  on any agent card (`env.rescan_node_all_bin_dirs`, once per press, off the event
+  loop) or a restart.
   Presence only: a Node that is too old is not detected here. Pinned by
   `test/test_claude_node_missing.py`.
 - `_resolve_claude_code_executable()` finds the `claude` CLI and the adapter's

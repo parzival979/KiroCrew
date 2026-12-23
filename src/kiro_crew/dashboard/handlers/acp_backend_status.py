@@ -99,6 +99,7 @@ from typing import Any, Dict, List, Tuple
 from aiohttp import web
 
 from kiro_crew.dashboard.handlers.kiro_prerequisite import _is_dashboard_owner
+from kiro_crew.env import rescan_node_all_bin_dirs
 from kiro_crew.sel import sel
 
 logger = logging.getLogger(__name__)
@@ -409,7 +410,8 @@ async def api_acp_backend_recheck(request: web.Request) -> web.Response:
     written into this process's probe cache on every request, so the check is what
     bounds that dict to the ids the build knows.
 
-    The clear happens HERE, inline on the event loop, and only the probe is offloaded.
+    The clear happens HERE, inline on the event loop; the folder rescan before it and
+    the probe after it are offloaded.
     Reversing that is a defect rather than a preference: readers on the spawn path
     have no ``await`` between their check and their read, so they are atomic against
     other loop tasks and NOT against a worker thread. See
@@ -450,6 +452,11 @@ async def api_acp_backend_recheck(request: web.Request) -> web.Response:
             status=400,
         )
 
+    # An agent installed under a version manager (nvm, fnm, ...) that appeared after
+    # boot is in a folder the process-wide list does not name. Rescanned off the
+    # loop, and before the clear: a probe or a spawn that lands after the clear
+    # must not remember an absence it read through the old list.
+    await asyncio.to_thread(rescan_node_all_bin_dirs)
     # On the loop, before the offload: the clear must not run in the worker thread.
     forget_for_recheck(backend)
     row = await asyncio.to_thread(_recheck, backend)

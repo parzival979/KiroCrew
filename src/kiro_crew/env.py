@@ -15,7 +15,7 @@ import subprocess
 import sys
 import sysconfig
 import threading
-from collections.abc import Iterable, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, MutableMapping, Sequence
 from pathlib import Path
 
 from kiro_crew import env_node_pins, env_node_windows, env_own_kirocrew, env_wsl, platform_compat
@@ -671,7 +671,31 @@ def _homebrew_keg_node_bin_dirs() -> list[str]:
         return []
 
 
-@functools.lru_cache(maxsize=1)
+class _ScanSnapshot:
+    """``lru_cache(maxsize=1)`` for a scan, plus a refresh that never empties it.
+
+    The entry is replaced in one assignment, so a reader during :meth:`refresh`
+    gets the previous scan or the new one and never runs the scan itself.
+    """
+
+    def __init__(self, scan: Callable[..., tuple[str, ...]]) -> None:
+        self._scan = scan
+        self._entry: tuple[tuple[object, ...], tuple[str, ...]] | None = None
+
+    def __call__(self, *key: object) -> tuple[str, ...]:
+        entry = self._entry
+        return entry[1] if entry is not None and entry[0] == key else self.refresh(*key)
+
+    def refresh(self, *key: object) -> tuple[str, ...]:
+        dirs = self._scan(*key)
+        self._entry = (key, dirs)
+        return dirs
+
+    def cache_clear(self) -> None:
+        self._entry = None
+
+
+@_ScanSnapshot
 def _node_all_bin_dirs(
     home: str, mise_data: tuple[str, ...], xdg_config: str, windows_globs: tuple[str, ...] = ()
 ) -> tuple[str, ...]:
@@ -712,13 +736,27 @@ def node_all_bin_dirs() -> tuple[str, ...]:
     dir is searched, ``node`` or not (policy in :func:`_manager_version_bin_dirs`).
     Best version first within each root (:func:`_node_version_key`).
 
-    Cached via :func:`_node_all_bin_dirs`: the glob must run once, since
+    Cached via :func:`_node_all_bin_dirs`: the glob must not run per call, since
     repeating it risks a GIL-contention wedge. A version installed later needs a
-    restart or ``_node_all_bin_dirs.cache_clear()``.
+    restart or :func:`rescan_node_all_bin_dirs`.
     """
+    return _node_all_bin_dirs(*_node_all_bin_dirs_key())
+
+
+def _node_all_bin_dirs_key() -> tuple[str, tuple[str, ...], str, tuple[str, ...]]:
+    """This account's arguments to :func:`_node_all_bin_dirs`."""
     home = os.path.expanduser("~")
-    windows_globs = _windows_globs(home)
-    return _node_all_bin_dirs(home, mise_data_dirs(home), _xdg_config_dir(home), windows_globs)
+    return home, mise_data_dirs(home), _xdg_config_dir(home), _windows_globs(home)
+
+
+def rescan_node_all_bin_dirs() -> None:
+    """Pick up a Node version installed since :func:`node_all_bin_dirs` first scanned.
+
+    For one explicit user action (the agent card's "Check again"), never a poll.
+    Blocking filesystem work: run it in a worker thread. The remembered list keeps
+    answering event-loop callers until the new one replaces it.
+    """
+    _node_all_bin_dirs.refresh(*_node_all_bin_dirs_key())
 
 
 def node_augmented_path(base_path: str = "") -> str:
@@ -1008,8 +1046,9 @@ def augmented_path(base_path: str = "", *, home: str | None = None) -> str:
 
     The interpreter's own dir and its console-scripts dir (they differ only on
     the Windows desktop backend, ``python.exe`` at the root and scripts in
-    ``Scripts\\``) are appended LAST so the ``kirocrew`` wrappers and bundled
-    ``uv`` resolve on a Windows gateway. Last, not first: that dir also holds
+    ``Scripts\\``) are appended after *base_path* so the ``kirocrew`` wrappers and
+    bundled ``uv`` resolve on a Windows gateway; only a hand-unpacked Node tree
+    (:data:`_NODE_TREE_DIRS`) follows them. Not first: that dir also holds
     ``python``/``pip``, which must not rebind a spec's bare ``python`` or the
     agent's shell calls to the gateway venv. Only ``kirocrew`` itself must win,
     so :func:`_own_kirocrew_dirs` goes ahead of ``~/.local/bin``.
@@ -1090,6 +1129,11 @@ def augmented_path(base_path: str = "", *, home: str | None = None) -> str:
         parts.append(p)
         parts.extend(after.get(i, ()))
     parts.extend(_interpreter_script_dirs())
+    # Last: an unpacked Node tree supplies programs found nowhere else and never
+    # changes which ``node`` an existing setup runs.
+    parts += env_node_pins.home_tree_dirs(
+        _NODE_TREE_DIRS, resolved_home, _validated_bin_dir, _has_node
+    )
     return os.pathsep.join(parts)
 
 

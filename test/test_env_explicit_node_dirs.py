@@ -18,6 +18,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -196,6 +197,56 @@ def test_glibc217_tree_ranks_ahead_of_every_nvm_version(home):
     assert _index(dirs, home / ".local" / "bin") < _index(dirs, tree)
     pinned = augmented_path("", home=str(home)).split(os.pathsep)
     assert _norm(tree) not in {_norm(d) for d in pinned}
+
+
+def test_an_unpacked_node_tree_is_searched_last(home):
+    """``~/.local/node`` supplies what is found nowhere else and outranks no entry."""
+    without = augmented_path("/usr/bin").split(os.pathsep)
+    tree = _node_bin(home / ".local" / "node" / "bin")
+    dirs = augmented_path("/usr/bin").split(os.pathsep)
+    assert dirs[:-1] == without
+    assert _norm(dirs[-1]) == _norm(tree)
+
+
+def test_a_rescan_picks_up_a_version_installed_since(home):
+    """The list is remembered until a rescan, and the rescan replaces it."""
+    before = env_mod.node_all_bin_dirs()
+    new = _node_bin(home / ".nvm" / "versions" / "node" / "v24.0.0" / "bin")
+    assert env_mod.node_all_bin_dirs() == before
+    env_mod.rescan_node_all_bin_dirs()
+    after = env_mod.node_all_bin_dirs()
+    assert [_norm(d) for d in after] == [_norm(new), *map(_norm, before)]
+
+
+def test_a_reader_during_a_rescan_never_scans(home, monkeypatch):
+    """The rescan runs in a worker held mid-scan while this thread reads the list."""
+    before = env_mod.node_all_bin_dirs()
+    new = _node_bin(home / ".nvm" / "versions" / "node" / "v24.0.0" / "bin")
+    scan = env_mod._manager_version_bin_dirs
+    scanning, release = threading.Event(), threading.Event()
+    scanners: list[threading.Thread] = []
+
+    def _held_scan(*args, **kwargs):
+        scanners.append(threading.current_thread())
+        if threading.current_thread() is worker:
+            scanning.set()
+            assert release.wait(30)
+        return scan(*args, **kwargs)
+
+    monkeypatch.setattr(env_mod, "_manager_version_bin_dirs", _held_scan)
+    worker = threading.Thread(target=env_mod.rescan_node_all_bin_dirs, daemon=True)
+    worker.start()
+    try:
+        assert scanning.wait(30)
+        # Were the list dropped first, this read would scan and join ``scanners``.
+        during = env_mod.node_all_bin_dirs()
+    finally:
+        release.set()
+        worker.join(30)
+    assert not worker.is_alive(), "the rescan worker did not finish after its release"
+    assert during == before
+    assert scanners == [worker]
+    assert _norm(env_mod.node_all_bin_dirs()[0]) == _norm(new)
 
 
 @_POSIX_ONLY

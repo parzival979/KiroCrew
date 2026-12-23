@@ -1066,11 +1066,6 @@ class TestNodeAllBinDirs:
         d.mkdir(parents=True)
         assert str(d) in node_all_bin_dirs()
 
-    def test_cache_info_exists(self) -> None:
-        """lru_cache exposes cache_info -- confirms decorator is applied."""
-        assert hasattr(env_mod._node_all_bin_dirs, "cache_info")
-        assert hasattr(env_mod._node_all_bin_dirs, "cache_clear")
-
 
 class TestEnsureNode:
     def test_returns_resolved_node_without_bootstrap(self, monkeypatch) -> None:

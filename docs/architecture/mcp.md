@@ -354,6 +354,9 @@ PATH, even one that already lists it behind nvm's bin. The glibc-2.17 tree
 per-version dirs: it is an unsealed data-home dir, so it never outranks
 `~/.local/bin` or the toolbox. Each counts only when it holds an executable
 `node`, and a caller that pins another account's home gets neither.
+A nodejs.org archive unpacked by hand into `~/.local/node` or
+`~/.local/share/node` is searched last, behind the inherited PATH, so it
+supplies programs found nowhere else and never replaces a working `node`.
 `mcp_search_path`, `mcp_runtime_path` and the agent child's PATH all inherit
 this order. `kirocrew service install` bakes the override into the unit
 ([cli](../system-specs/modules/cli.md)).

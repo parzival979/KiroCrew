@@ -285,6 +285,54 @@ class TestRecheckOverHttp:
         finally:
             await client.close()
 
+    @pytest.mark.skipif(os.name == "nt", reason="nvm's versions/node/*/bin layout is POSIX")
+    @pytest.mark.parametrize(
+        "bin_dir", [".nvm/versions/node/v22.0.0/bin", ".local/node/bin"], ids=["nvm", "archive"]
+    )
+    async def test_pi_under_a_node_installed_while_running_is_found_on_recheck(
+        self, bin_dir, tmp_path, monkeypatch, owner_middleware
+    ):
+        """The first probe runs with no Node anywhere, so the version-folder scan is
+        remembered as empty. Node and both pi programs land afterwards."""
+        from kiro_crew import env as env_mod
+        from kiro_crew.acp import client as acp_client
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("PATH", str(_bin_dir(tmp_path)))
+        for var in ("MISE_DATA_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "KIROCREW_NODE_BIN_DIR"):
+            monkeypatch.delenv(var, raising=False)
+        # The host's own tool dirs and Homebrew kegs could hold a pi already.
+        monkeypatch.setattr(env_mod, "_EXTRA_PATH_DIRS", ())
+        monkeypatch.setattr(env_mod, "_HOMEBREW_NODE_KEG_ROOT", str(tmp_path / "no-kegs"))
+        monkeypatch.setattr(env_mod, "_interpreter_script_dirs", lambda: [])
+        monkeypatch.setattr(env_mod, "_own_kirocrew_dirs", lambda: [])
+        monkeypatch.setattr(acp_client, "_mise_which", lambda _tool: None)
+        monkeypatch.setattr(acp_client, "_pi_acp_argv_cache", acp_client._UNRESOLVED)
+        monkeypatch.setattr(acp_client, "_pi_bin_cache", acp_client._UNRESOLVED)
+        env_mod._node_all_bin_dirs.cache_clear()
+
+        client = await _client(owner_middleware)
+        try:
+            assert (await _row(client, ACP_BACKEND_PI))["installed"] == MISSING
+
+            node_bin = tmp_path / bin_dir
+            node_bin.mkdir(parents=True)
+            for name in ("node", "pi", "pi-acp"):
+                _install(node_bin, name)
+
+            resp = await client.post(
+                "/api/acp-backends/recheck",
+                data=json.dumps({"backend": ACP_BACKEND_PI}),
+                headers={"Content-Type": "application/json"},
+            )
+            assert resp.status == 200
+            rechecked = (await resp.json())["backend"]
+            assert rechecked["installed"] == INSTALLED
+            assert rechecked["restart_required"] is False
+        finally:
+            await client.close()
+            env_mod._node_all_bin_dirs.cache_clear()
+
     async def test_an_unknown_backend_is_refused_over_http(self, monkeypatch, owner_middleware):
         """The id validation, through the router rather than the handler alone."""
         client = await _client(owner_middleware)

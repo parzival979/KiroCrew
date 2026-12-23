@@ -19,7 +19,10 @@ writable data-home file and ``augmented_path`` also feeds the trusted
 agent-runtime resolvers. Where the marker matters (AL2) it names the glibc-2.17
 tree, which :func:`data_home_tree_dirs` already covers.
 
-The two dir helpers take ``env._validated_bin_dir`` and ``env._has_node`` as arguments
+:func:`home_tree_dirs` is the opposite end: a nodejs.org archive unpacked by hand
+under ``~/.local``, which ``augmented_path`` lists last.
+
+The dir helpers take ``env._validated_bin_dir`` and ``env._has_node`` as arguments
 so this module does not import :mod:`kiro_crew.env`.
 """
 
@@ -74,6 +77,17 @@ def without_dirs(entries: list[str], dirs: list[str]) -> list[str]:
         return entries
     keys = {os.path.normcase(os.path.normpath(d)) for d in dirs}
     return [p for p in entries if not p or os.path.normcase(os.path.normpath(p)) not in keys]
+
+
+def home_tree_dirs(
+    templates: Iterable[str],
+    home: str,
+    validate: Callable[[str], str | None],
+    has_node: Callable[[Path], bool],
+) -> list[str]:
+    """Each of *templates* under *home* that holds ``node``."""
+    dirs = (validate(os.path.normpath(t.format(home=home))) for t in templates)
+    return [d for d in dirs if d is not None and _with_node(d, has_node)]
 
 
 def data_home_tree_dirs(
