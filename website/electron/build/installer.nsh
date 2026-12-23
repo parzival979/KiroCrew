@@ -8,7 +8,8 @@
 ; use one short top-level Win32 cross-fade, but extraction stays on the native
 ; progress page: no timer-driven bitmap swaps or Sleep calls can stall its UI
 ; thread. Fresh installs retain the native finish page. Updates skip every
-; decision page, keep that progress page visible, then relaunch and close.
+; decision page, keep that progress page visible, then close, relaunching the app
+; only when the update was started with --force-run.
 ;
 ; SCOPE: outside the install directory, exactly one directory -- the
 ; electron-updater cache under $LOCALAPPDATA, which the generated uninstaller
@@ -80,6 +81,35 @@ LangString KiroUpdateProgress 1055 "Bu işlem birkaç dakika sürebilir. ${PRODU
 LangString KiroUpdateProgress 1054 "อาจใช้เวลาหลายนาที ${PRODUCT_NAME} จะเปิดขึ้นอีกครั้งโดยอัตโนมัติ"
 LangString KiroUpdateProgress 1066 "Quá trình này có thể mất vài phút. ${PRODUCT_NAME} sẽ tự động mở lại."
 
+; The same message without the reopen promise, for an update that was not started
+; with --force-run: a plain quit, after which the app stays closed.
+LangString KiroUpdateProgressNoReopen 1033 "This can take several minutes."
+LangString KiroUpdateProgressNoReopen 1031 "Dies kann mehrere Minuten dauern."
+LangString KiroUpdateProgressNoReopen 1036 "Cela peut prendre plusieurs minutes."
+LangString KiroUpdateProgressNoReopen 3082 "Esto puede tardar varios minutos."
+LangString KiroUpdateProgressNoReopen 2052 "这可能需要几分钟。"
+LangString KiroUpdateProgressNoReopen 1028 "這可能需要幾分鐘。"
+LangString KiroUpdateProgressNoReopen 1041 "数分かかる場合があります。"
+LangString KiroUpdateProgressNoReopen 1042 "몇 분이 걸릴 수 있습니다."
+LangString KiroUpdateProgressNoReopen 1040 "L'operazione può richiedere alcuni minuti."
+LangString KiroUpdateProgressNoReopen 1043 "Dit kan enkele minuten duren."
+LangString KiroUpdateProgressNoReopen 1030 "Dette kan tage flere minutter."
+LangString KiroUpdateProgressNoReopen 1053 "Det här kan ta flera minuter."
+LangString KiroUpdateProgressNoReopen 1044 "Dette kan ta flere minutter."
+LangString KiroUpdateProgressNoReopen 1035 "Tämä voi kestää useita minuutteja."
+LangString KiroUpdateProgressNoReopen 1049 "Это может занять несколько минут."
+LangString KiroUpdateProgressNoReopen 2070 "Isto pode demorar vários minutos."
+LangString KiroUpdateProgressNoReopen 1046 "Isto pode demorar vários minutos."
+LangString KiroUpdateProgressNoReopen 1045 "Może to potrwać kilka minut."
+LangString KiroUpdateProgressNoReopen 1058 "Це може тривати кілька хвилин."
+LangString KiroUpdateProgressNoReopen 1029 "Může to trvat několik minut."
+LangString KiroUpdateProgressNoReopen 1051 "Môže to trvať niekoľko minút."
+LangString KiroUpdateProgressNoReopen 1038 "Ez több percet is igénybe vehet."
+LangString KiroUpdateProgressNoReopen 1025 "قد يستغرق هذا عدة دقائق."
+LangString KiroUpdateProgressNoReopen 1055 "Bu işlem birkaç dakika sürebilir."
+LangString KiroUpdateProgressNoReopen 1054 "อาจใช้เวลาหลายนาที"
+LangString KiroUpdateProgressNoReopen 1066 "Quá trình này có thể mất vài phút."
+
 ; Shown when an installed file is too deep for the previous version's
 ; uninstaller to move (see KiroClearUnmovableFiles); the file's path follows.
 ; The way forward is an uninstall and a fresh install: an uninstall removes the
@@ -124,6 +154,9 @@ Var KiroScope
 Var KiroAnimationsEnabled
 Var KiroWindowVisible
 Var KiroVisibleUpdate
+; ${isForceRun}, read in customInit because it is a plugin call a Function body
+; here cannot make (see KiroEnsureAppInstallDir on ${isUpdated}).
+Var KiroReopensAfterUpdate
 ; The app executable's filename, carried as a VARIABLE rather than referenced as
 ; ${APP_EXECUTABLE_FILENAME} where it is used. That define comes from the
 ; template's common.nsh, which is included AFTER this file, so a Function body --
@@ -529,7 +562,11 @@ Function KiroInstFilesShow
     ; visible throughout the handoff. Put the timing/relaunch contract on that
     ; page itself instead of relying on a toast that Focus Assist may suppress.
     GetDlgItem $0 $HWNDPARENT 1038
-    SendMessage $0 ${KIRO_WM_SETTEXT} 0 "STR:$(KiroUpdateProgress)"
+    ${If} $KiroReopensAfterUpdate == 1
+      SendMessage $0 ${KIRO_WM_SETTEXT} 0 "STR:$(KiroUpdateProgress)"
+    ${Else}
+      SendMessage $0 ${KIRO_WM_SETTEXT} 0 "STR:$(KiroUpdateProgressNoReopen)"
+    ${EndIf}
     GetDlgItem $0 $HWNDPARENT 2
     EnableWindow $0 0
     ShowWindow $0 ${KIRO_SW_HIDE}
@@ -817,6 +854,10 @@ FunctionEnd
   ; Resolved HERE, not at the use site: see the Var declaration for why a
   ; Function body cannot reference ${APP_EXECUTABLE_FILENAME} directly.
   StrCpy $KiroAppExeName "${APP_EXECUTABLE_FILENAME}"
+  StrCpy $KiroReopensAfterUpdate 0
+  ${If} ${isForceRun}
+    StrCpy $KiroReopensAfterUpdate 1
+  ${EndIf}
   StrCpy $KiroVisibleUpdate 0
   ${If} ${isUpdated}
     StrCpy $KiroVisibleUpdate 1

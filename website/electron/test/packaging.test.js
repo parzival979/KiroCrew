@@ -785,6 +785,20 @@ describe("first-download installer design contract", () => {
       installer,
       /LangString KiroUpdateProgress 1033 "This can take several minutes\. \$\{PRODUCT_NAME\} will reopen automatically\."/
     );
+    // After a plain quit the installer does not start the app, so each language
+    // also has the message without the reopen promise: its own opening words.
+    const messages = (name) => [...installer.matchAll(new RegExp(`^LangString ${name} (\\d+) "(.*)"\\r?$`, "gm"))];
+    const noReopen = new Map(messages("KiroUpdateProgressNoReopen").map(([, id, text]) => [id, text]));
+    const reopen = messages("KiroUpdateProgress");
+    assert.equal(noReopen.size, reopen.length);
+    for (const [, id, text] of reopen) {
+      const short = noReopen.get(id);
+      assert.ok(short && text.startsWith(short) && !short.includes("PRODUCT_NAME"), `language ${id}`);
+    }
+    assert.match(
+      installer,
+      /!macro customInit\r?\n[\s\S]*?StrCpy \$KiroReopensAfterUpdate 0\s+\$\{If\} \$\{isForceRun\}\s+StrCpy \$KiroReopensAfterUpdate 1\s+\$\{EndIf\}/
+    );
     assert.match(
       installer,
       /Function KiroWelcomePre[\s\S]*?\$KiroVisibleUpdate == 1[\s\S]*?Abort[\s\S]*?FunctionEnd/
@@ -803,7 +817,7 @@ describe("first-download installer design contract", () => {
     );
     assert.match(
       installer,
-      /Function KiroInstFilesShow[\s\S]*?\$KiroVisibleUpdate == 1[\s\S]*?GetDlgItem \$0 \$HWNDPARENT 1038[\s\S]*?SendMessage \$0 \$\{KIRO_WM_SETTEXT\} 0 "STR:\$\(KiroUpdateProgress\)"[\s\S]*?EnableWindow \$0 0[\s\S]*?ShowWindow \$0 \$\{KIRO_SW_HIDE\}[\s\S]*?FunctionEnd/
+      /Function KiroInstFilesShow[\s\S]*?\$KiroVisibleUpdate == 1[\s\S]*?GetDlgItem \$0 \$HWNDPARENT 1038\s+\$\{If\} \$KiroReopensAfterUpdate == 1\s+SendMessage \$0 \$\{KIRO_WM_SETTEXT\} 0 "STR:\$\(KiroUpdateProgress\)"\s+\$\{Else\}\s+SendMessage \$0 \$\{KIRO_WM_SETTEXT\} 0 "STR:\$\(KiroUpdateProgressNoReopen\)"\s+\$\{EndIf\}[\s\S]*?EnableWindow \$0 0[\s\S]*?ShowWindow \$0 \$\{KIRO_SW_HIDE\}[\s\S]*?FunctionEnd/
     );
     assert.match(
       installer,
