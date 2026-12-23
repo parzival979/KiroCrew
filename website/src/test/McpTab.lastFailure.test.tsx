@@ -72,6 +72,47 @@ beforeEach(() => {
   mockApi.kirocrewConfig.mockResolvedValue({})
 })
 
+// jsdom lays nothing out, so these pin the classes: the cell's floor while it
+// holds an alert, no mid-word `break-all`, and the hand-off on its own line.
+describe('McpTab: an error stays readable in a narrow table', () => {
+  function expectReadable(notice: HTMLElement, text: string, floor: string) {
+    expect(notice).toHaveAttribute('role', 'alert')
+    expect(notice.closest('td')).toHaveClass(floor)
+    expect(notice).toHaveClass('flex-wrap')
+    const message = within(notice).getByText(text)
+    expect(message).not.toHaveClass('break-all')
+    expect(message).toHaveClass('grow', 'basis-[calc(100%-2rem)]')
+    expect(within(notice).getByRole('button', { name: 'Ask the agent' })).toBeInTheDocument()
+  }
+
+  it('the probe error in the Tools cell', async () => {
+    mockApi.mcpServers.mockResolvedValue([server({ status: 'error', error: 'timeout' })])
+    renderTab()
+    const notice = await screen.findByTestId('mcp-probe-error', undefined, ROW_WAIT)
+    expectReadable(notice, 'timeout', 'has-[[role=alert]]:min-w-[240px]')
+  })
+
+  it('the saved error in the Status cell', async () => {
+    mockApi.mcpServers.mockResolvedValue([
+      server({ status: 'unknown', probeFailures: 1, lastError: 'timeout', lastFailedAt: NOW_S - 120, lastErrorHint: '' }),
+    ])
+    renderTab()
+    const notice = await screen.findByTestId('mcp-last-failure-error', undefined, ROW_WAIT)
+    expectReadable(notice, 'timeout', 'has-[[role=alert]]:min-w-[200px]')
+  })
+
+  it.each(['check-failed', 'sealed'] as const)('the %s temp refusal', async cause => {
+    mockApi.mcpServers.mockResolvedValue([
+      server({ tempRefusals: [{ key: 'TMPDIR', path: '/data/run/t', cause }] }),
+    ])
+    renderTab()
+    const note = await screen.findByText(/Declared TMPDIR=\/data\/run\/t was ignored/, undefined, ROW_WAIT)
+    expect(note).not.toHaveClass('break-all')
+    if (cause === 'sealed') expect(note).toHaveClass('min-w-[220px]', '[overflow-wrap:anywhere]')
+    else expect(note.closest('td')).toHaveClass('has-[[role=alert]]:min-w-[240px]')
+  })
+})
+
 describe('McpTab: the last failure of a server', () => {
   it('shows when a failed server last failed, what it said, and a hint', async () => {
     mockApi.mcpServers.mockResolvedValue([

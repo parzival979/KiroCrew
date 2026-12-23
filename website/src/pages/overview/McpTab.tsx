@@ -1228,7 +1228,7 @@ function McpTabBody({ onManagedProviderClick, linkedServer }: McpTabProps & { li
                     ))}
                   </div>
                 </td>
-                <td className="px-2.5 py-2 border-b border-border text-sm" style={dimmedCell}>
+                <td className="px-2.5 py-2 border-b border-border text-sm has-[[role=alert]]:min-w-[200px]" style={dimmedCell}>
                   {/* A "declared" row's tool list is the package's own static
                       declaration — nothing spawned the server. The COLOR carries
                       that, not a tiny word next to a green badge: green asserts
@@ -1345,7 +1345,9 @@ function McpTabBody({ onManagedProviderClick, linkedServer }: McpTabProps & { li
                     </div>
                   )}
                 </td>
-                <td className="px-2.5 py-2 border-b border-border text-[13px] w-full" style={dimmedCell}>
+                {/* `ErrorNotice` text may break anywhere, so a cell holding one needs a
+                    floor, or the other columns squeeze it to a letter per line. */}
+                <td className="px-2.5 py-2 border-b border-border text-[13px] w-full has-[[role=alert]]:min-w-[240px]" style={dimmedCell}>
                   {disabledInConfig && (
                     /* The row's explanation, in words on the row: which config
                        switched it off and where to turn it back on. Here, in the
@@ -1370,9 +1372,9 @@ function McpTabBody({ onManagedProviderClick, linkedServer }: McpTabProps & { li
                        stays as it is; this line says what was ignored and why. A
                        failed location check is an error, so it gets the agent hand-off. */
                     r.cause === 'check-failed' ? (
-                      <ErrorNotice key={r.key} message={tempRefusalNote(r)} askAgent messageClassName="break-all" testId="mcp-temp-refusal-check-failed" />
+                      <ErrorNotice key={r.key} message={tempRefusalNote(r)} askAgent testId="mcp-temp-refusal-check-failed" />
                     ) : (
-                      <div key={r.key} className="text-warn text-[12px] break-all">
+                      <div key={r.key} className="text-warn text-[12px] min-w-[220px] [overflow-wrap:anywhere]">
                         <AlertTriangle className="lucide-inline" />{' '}
                         {tempRefusalNote(r)}
                       </div>
@@ -1431,7 +1433,7 @@ function McpTabBody({ onManagedProviderClick, linkedServer }: McpTabProps & { li
                   )}
                   {s.status === 'error' && s.error ? (
                     <span className="text-[12px]">
-                      <ErrorNotice variant="inline" message={s.error} askAgent messageClassName="break-all" testId="mcp-probe-error" />
+                      <ErrorNotice variant="inline" className="flex-wrap" message={s.error} askAgent messageClassName="grow basis-[calc(100%-2rem)]" testId="mcp-probe-error" />
                       {/* A configured Authorization header that the server rejected reads as
                           an opaque HTTP code. When the same response advertised OAuth, the
                           actionable fact is that no static token can satisfy this server. */}
