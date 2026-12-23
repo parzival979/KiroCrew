@@ -95,7 +95,7 @@ if TYPE_CHECKING:
         _requeue_owed_completion,
     )
     from kiro_crew.dashboard.chat_turn.turn_locals import _ChatTurn
-    from kiro_crew.dashboard.chat_turn.turn_reply_seams import _persist_partial_reply
+    from kiro_crew.dashboard.chat_turn.turn_reply_seams import _give_up_note, _persist_partial_reply
 
 
 async def _recover_posttoken_transient(
@@ -410,6 +410,8 @@ async def _on_process_died(turn: _ChatTurn, exc) -> None:
             "msg msg-err",
             meta=gn.gateway_notice_meta(gn.GATEWAY_NOTICE_CONNECTION_LOST_GIVE_UP),
         )
+        if turn._agent_started:
+            turn.died_notice = _give_up_note(slot)
 
 
 async def _on_acp_retryable(turn: _ChatTurn, exc) -> None:
@@ -669,6 +671,7 @@ async def _on_acp_session_not_found(turn: _ChatTurn, exc) -> None:
                 detail=credential_give_up_detail(exc),
             ),
         )
+        turn.died_notice = _give_up_note(slot)
     else:
         slot.append(
             "error",
@@ -676,6 +679,7 @@ async def _on_acp_session_not_found(turn: _ChatTurn, exc) -> None:
             "msg msg-err",
             meta=gn.gateway_notice_meta(gn.GATEWAY_NOTICE_SESSION_RECONNECT_GIVE_UP),
         )
+        turn.died_notice = _give_up_note(slot)
 
 
 async def _on_acp_binding_mismatch(turn: _ChatTurn, exc) -> None:

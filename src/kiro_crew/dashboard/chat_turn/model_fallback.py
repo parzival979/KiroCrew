@@ -65,6 +65,7 @@ if TYPE_CHECKING:
         _requeue_owed_completion,
     )
     from kiro_crew.dashboard.chat_turn.turn_locals import _ChatTurn
+    from kiro_crew.dashboard.chat_turn.turn_reply_seams import _give_up_note
     from kiro_crew.dashboard.chat_turn.turn_settle import (
         _decline_context_tokens,
         _decline_log_fields,
@@ -1439,6 +1440,7 @@ async def _on_acp_model_access(turn: _ChatTurn, exc, _rejected_id, _access_fb_ca
             "msg msg-err",
             meta=_terminal_error_meta(exc),
         )
+        turn.died_notice = _give_up_note(slot)
     else:
         # Serialise the swap RPC AND the pick/fallback-state writes
         # under the SAME locks every other writer of those fields takes
@@ -1503,6 +1505,7 @@ async def _on_acp_model_access(turn: _ChatTurn, exc, _rejected_id, _access_fb_ca
                     "msg msg-err",
                     meta=_terminal_error_meta(exc),
                 )
+                turn.died_notice = _give_up_note(slot)
             else:
                 # Witness the swap before recording state or announcing it
                 # (same rule as the restore probe and throttle walk): a
@@ -1535,6 +1538,7 @@ async def _on_acp_model_access(turn: _ChatTurn, exc, _rejected_id, _access_fb_ca
                         "msg msg-err",
                         meta=_terminal_error_meta(exc),
                     )
+                    turn.died_notice = _give_up_note(slot)
                 else:
                     slot._model_access_fallback_used = True
                     _swap_ok = True

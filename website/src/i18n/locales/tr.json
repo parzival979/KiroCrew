@@ -6221,6 +6221,7 @@
         "chat_stopped_refused_body": "Model yanıt vermeyi reddetti ve sohbet durdu. Nedenini görmek için sohbeti açın.",
         "chat_stopped_signed_out_body": "Ajanın oturumu kapalı olduğu için sohbet durdu. Oturum açmak için sohbeti açın.",
         "chat_stopped_stalled_body": "Sohbet takıldı ve toparlanamadı. Yeni bir sohbet başlatmak için sohbeti açın.",
+        "chat_stopped_time_limit_body": "Süre doldu. Devam etmek için açın.",
         "chat_stopped_title": "⚠️ Bir sohbet durdu",
         "chat_stopped_unrecovered_body": "Sohbet durdu ve toparlanamadı. Yeni bir sohbet başlatmak için sohbeti açın.",
         "crew_mode_agent_unusable_body": "agent.crew_mode_agent ayarı {{configured}} adını gösteriyor, ancak bu bir ajan şablonu değil ({{why}}). Şablon yüklenene veya ayar değişene kadar Conductor mode sohbetleri {{fallback}} üzerinde kalır.",
