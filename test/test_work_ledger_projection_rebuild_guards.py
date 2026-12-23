@@ -91,6 +91,53 @@ async def test_a_nested_legacy_boards_baseline_carries_its_lineage(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_rebuild_holds_one_strict_listing_across_worker_discovery_and_fold(
+    monkeypatch,
+):
+    """A racy non-strict slot map cannot hide the worker holding the only baseline."""
+    import shutil
+
+    from kiro_crew import crew_log as lg
+    from kiro_crew.crew_log import projection_work, store
+
+    wl.ensure_conductor(CONDUCTOR, goal="ship it")
+    created = wl.apply_conductor_action(
+        CONDUCTOR, "create", title="only in worker", acceptance=ACCEPTANCE
+    )["item"]
+    _SLOTS[WORKER] = _Slot(created_by=CONDUCTOR)
+    wl.apply_conductor_action(CONDUCTOR, "bind", item_id=created.item_id, worker_session_key=WORKER)
+    _real_units(monkeypatch)
+    status, body = await _report(WORKER, {"status": "progress", "summary": "worker-only baseline"})
+    assert status == 200, body
+
+    # Leave the worker's baseline as the only record and remove every cached route to it.
+    with eager.paused():
+        shutil.rmtree(store.crew_log_dir(lg.KIND_SESSION, "u-conductor"))
+    wl.binding_path(WORKER).unlink()
+    wl.item_path(CONDUCTOR, created.item_id).unlink()
+    (wl.conductor_dir(CONDUCTOR) / "conductor.json").unlink()
+
+    true_map = {WORKER: ("u-worker",)}
+
+    def _racy_slot_map(*, strict: bool = False, omit_disproved: bool = False):
+        del omit_disproved
+        if strict or store.listing_held():
+            return true_map
+        return {}
+
+    monkeypatch.setattr(store, "session_units_by_slot", _racy_slot_map)
+    # Worker discovery binds the name at import, so the facade patch does not reach it.
+    monkeypatch.setattr(projection_work, "session_units_by_slot", _racy_slot_map)
+
+    counts = wl.rebuild_from_projection(CONDUCTOR)
+
+    restored = wl.read_work_item(CONDUCTOR, created.item_id)
+    assert counts["items"] == 1
+    assert restored is not None
+    assert (restored.status, restored.summary) == ("progress", "worker-only baseline")
+
+
+@pytest.mark.asyncio
 async def test_a_pruned_worker_unit_leaves_the_rebuilt_report_standing(
     monkeypatch,
 ):
@@ -494,6 +541,75 @@ async def test_a_dirty_cache_whose_write_outran_the_record_can_still_rebuild(mon
     assert status == 200, body
     assert wl.cache_dirty(CONDUCTOR) is None
     assert item_id
+
+
+def test_a_unit_retention_removes_mid_rebuild_stops_the_rebuild_before_any_write(
+    monkeypatch,
+):
+    """Retention keeps its own listing, so it can remove a worker unit the rebuild's held
+    listing still names. The worker's units then cannot be listed whole, and folding that
+    worker as empty would rebuild its item without its only report. The rebuild refuses
+    instead, before any write, and the next rebuild reads the store as it now stands."""
+    from kiro_crew import crew_log as lg
+    from kiro_crew.crew_log import CrewLog, emit, store
+
+    wl.ensure_conductor(CONDUCTOR, goal="ship it")
+    item_id = wl.apply_conductor_action(
+        CONDUCTOR, "create", title="item one", acceptance=ACCEPTANCE
+    )["item"].item_id
+    monkeypatch.setattr(emit, "enabled", lambda: True)
+
+    board_unit, reported_unit, idle_unit = "u-board-mid", "u-worker-report", "u-worker-idle"
+    for unit, slot in ((board_unit, CONDUCTOR), (reported_unit, WORKER), (idle_unit, WORKER)):
+        handle = CrewLog.create(lg.KIND_SESSION, unit, owner="raymond", agent="kirocrew", slot=slot)
+        del handle
+    mine = {"slot": CONDUCTOR, "actor": "conductor", "by": CONDUCTOR}
+    assert emit.on_work_recorded(
+        board_unit, {**mine, "action": "goal", "goal": "ship it", "round": 1, "depth": 0}
+    )
+    assert emit.on_work_recorded(
+        board_unit,
+        {
+            **mine,
+            "action": "create",
+            "item_id": item_id,
+            "title": "item one",
+            "acceptance": ACCEPTANCE,
+        },
+    )
+    assert emit.on_work_recorded(
+        reported_unit,
+        {
+            "slot": CONDUCTOR,
+            "actor": "worker",
+            "by": WORKER,
+            "action": "report",
+            "item_id": item_id,
+            "status": "blocked",
+            "summary": "only in the worker's log",
+        },
+    )
+    before = wl.read_work_item(CONDUCTOR, item_id)
+
+    naming_board = projection.work_slots_naming_board
+
+    def _retention_runs_after_discovery(slot: str) -> Any:
+        named = naming_board(slot)
+        assert store.remove_unit(lg.KIND_SESSION, idle_unit, guard=lambda _d: True) == (
+            store.REMOVE_REMOVED
+        )
+        return named
+
+    monkeypatch.setattr(projection, "work_slots_naming_board", _retention_runs_after_discovery)
+    with pytest.raises(wl.WorkLedgerError) as refused:
+        wl.rebuild_from_projection(CONDUCTOR)
+    assert refused.value.code == wl.CODE_CREW_LOG_INCOMPLETE
+    assert wl.read_work_item(CONDUCTOR, item_id) == before
+
+    monkeypatch.setattr(projection, "work_slots_naming_board", naming_board)
+    wl.rebuild_from_projection(CONDUCTOR)
+    rebuilt = wl.read_work_item(CONDUCTOR, item_id)
+    assert (rebuilt.status, rebuilt.summary) == ("blocked", "only in the worker's log")
 
 
 def test_a_worker_baseline_does_not_regress_a_recorded_conductor_goal(monkeypatch):
