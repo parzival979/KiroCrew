@@ -738,6 +738,7 @@ def main() -> None:
             "KIROCREW_APP_NAME",
             "KIROCREW_GATEWAY_ORIGIN",
             "KIROCREW_PROXY_SECRET",
+            "KIROCREW_SEL_ROUTE",
         ):
             os.environ.pop(_backend_var, None)
 

@@ -29,7 +29,11 @@ from typing import TYPE_CHECKING
 
 from kiro_crew import platform_compat
 from kiro_crew.atomic_write import atomic_write, read_bytes_with_retry
-from kiro_crew.constants import KIROCREW_SPAWNED_ENV, KIROCREW_SPAWNED_VALUE
+from kiro_crew.constants import (
+    KIROCREW_SEL_ROUTE_ENV,
+    KIROCREW_SPAWNED_ENV,
+    KIROCREW_SPAWNED_VALUE,
+)
 from kiro_crew.owner_only_files import _is_link_unsupported, mkdirs_owner_only
 
 if TYPE_CHECKING:
@@ -98,16 +102,16 @@ def _in_spawned_app_backend_tree() -> bool:
     """Whether this process is in the tree of an app backend that has the gateway route.
 
     The spawn marker alone does not say so: it also marks processes that are not app
-    backends. The app name and the per-app secret name an app backend, and the gateway
-    origin says it has the route and so a masked key (the condition ``apps/backend.py``
-    masks the key on). A backend spawned without an origin has no route and an unmasked
-    key, and keeps signing with it.
+    backends. The app name and the per-app secret name an app backend, and
+    ``KIROCREW_SEL_ROUTE`` says it has the route and so a masked key (the condition
+    ``apps/backend.py`` masks the key on). A backend spawned without it (no marker, no
+    origin or no secret) has no route and an unmasked key, and keeps signing with it.
     """
     env = os.environ
     return bool(
         env.get(KIROCREW_SPAWNED_ENV) == KIROCREW_SPAWNED_VALUE
         and env.get("KIROCREW_APP_NAME", "").strip()
-        and env.get("KIROCREW_GATEWAY_ORIGIN", "").strip()
+        and env.get(KIROCREW_SEL_ROUTE_ENV)
         and env.get("KIROCREW_PROXY_SECRET")
     )
 

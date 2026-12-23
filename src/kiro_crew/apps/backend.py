@@ -49,6 +49,7 @@ from kiro_crew.apps.registry import minimal_env
 from kiro_crew.apps.setup_mask import app_setup_mask_targets
 from kiro_crew.config.loader import config_dir
 from kiro_crew.constants import (
+    KIROCREW_SEL_ROUTE_ENV,
     KIROCREW_SPAWN_INSTANCE_ENV,
     KIROCREW_SPAWNED_ENV,
     KIROCREW_SPAWNED_VALUE,
@@ -955,24 +956,26 @@ def _start_app_backend_body(app_name: str, manifest: Any) -> AppProcess | None:
     # only; no app-specific env is set here. The host rules are
     # ``gateway_origin.loopback_gateway_origin``'s, shared with ``AppContext``.
     gateway_origin = _loopback_gateway_origin()
-    # The origin is only usable with the app token, and the gateway mints that only for an
-    # app that holds the owner-enable marker (``token_auth.validate_app_secret``). An app
-    # enabled before the marker existed has none, so its origin would lead every call to a
-    # 403: leave it out, the same dormancy as a non-loopback bind, and say so.
+    # The origin and its proof go to every app, marker or not, as before: an app outside
+    # this repository can read the gateway's port from it and sign in with the gateway's
+    # local secret, which needs no app token. Whether the audit route works is a separate
+    # question (``KIROCREW_SEL_ROUTE`` below): the route needs the app token, and the
+    # gateway mints that only for an app that holds the owner-enable marker
+    # (``token_auth.validate_app_secret``).
     # circular import: host_exec_grants -> manager -> backend
     from kiro_crew.apps.host_exec_grants import host_exec_granted
 
-    _no_marker = bool(gateway_origin) and not host_exec_granted(app_name)
+    _has_marker = host_exec_granted(app_name)
+    _no_marker = bool(gateway_origin) and not _has_marker
     if _no_marker:
         logger.warning(
-            "App %s has no owner-enable marker: omitting KIROCREW_GATEWAY_ORIGIN, so its "
-            "audit rows are written in-process and its SEL key stays readable",
+            "App %s has no owner-enable marker: it gets the gateway origin, but no audit "
+            "route, so its audit rows are written in-process and its SEL key stays readable",
             app_name,
         )
-        gateway_origin = ""
     if gateway_origin:
         env["KIROCREW_GATEWAY_ORIGIN"] = gateway_origin
-    elif not _no_marker:
+    else:
         bound_host_env = os.environ.get("KIROCREW_BOUND_HOST", "").strip()
         # Dormancy is the DESIGNED outcome here, so the operator must be able
         # to see it: an app that declares notification channels but gets no
@@ -1028,6 +1031,14 @@ def _start_app_backend_body(app_name: str, manifest: Any) -> AppProcess | None:
                 gateway_origin.encode("utf-8"),
                 hashlib.sha256,
             ).hexdigest()
+    # The audit route, and the key mask that goes with it, rest on this one signal: the
+    # marker (the app token), the origin (where to post) and the secret (who is posting)
+    # must all be there. ``sel_client``, ``sel_trust_root`` and the mask below read it
+    # and nothing else, so an origin given for any other use never hides the key.
+    if _has_marker and gateway_origin and _proxy_secret:
+        env[KIROCREW_SEL_ROUTE_ENV] = "1"
+    else:
+        env.pop(KIROCREW_SEL_ROUTE_ENV, None)
     # Expose the provisioned deps dir (pip --target, above) to the child.
     # PYTHONPATH rather than an interpreter switch: it is honored identically
     # by the app's own venv interpreter and the gateway fallback, on every
@@ -1366,14 +1377,14 @@ def _start_app_backend_body(app_name: str, manifest: Any) -> AppProcess | None:
     # ``_sel`` route, builtin or not: the tier leaves ``trust/`` readable for in-sandbox
     # tools, and such a backend writes its audit rows through the route
     # (``apps/sel_client.py``) instead. An OS mask, so a backend that clears its own spawn
-    # marker still cannot read the key. The condition is ``sel_client.from_env``'s: a
-    # backend with no origin (no valid bound port, or a gateway bound to a specific
-    # interface) or no secret has no route, so it keeps the real writer and the key rather
-    # than losing every audit row.
-    _sel_route = bool(env.get("KIROCREW_GATEWAY_ORIGIN") and env.get("KIROCREW_PROXY_SECRET"))
+    # marker still cannot read the key. The condition is ``sel_client.from_env``'s, the one
+    # signal set above: a backend with no marker, no origin (no valid bound port, or a
+    # gateway bound to a specific interface) or no secret has no route, so it keeps the
+    # real writer and the key rather than losing every audit row.
+    _sel_route = bool(env.get(KIROCREW_SEL_ROUTE_ENV))
     if not _sel_route:
         logger.warning(
-            "App %s: no gateway route for audit rows (no origin or secret); "
+            "App %s: no gateway route for audit rows (no marker, origin or secret); "
             "its SEL key stays readable",
             app_name,
         )

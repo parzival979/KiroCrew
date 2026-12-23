@@ -109,6 +109,7 @@ async def test_a_spawned_backends_sel_write_reaches_the_log_with_no_key_in_the_p
         monkeypatch.setenv("KIROCREW_APP_NAME", _A)
         monkeypatch.setenv("KIROCREW_GATEWAY_ORIGIN", str(client.make_url("")).rstrip("/"))
         monkeypatch.setenv("KIROCREW_PROXY_SECRET", "per-app-secret")
+        monkeypatch.setenv("KIROCREW_SEL_ROUTE", "1")
         await asyncio.to_thread(
             _real_sel().log_api_access,
             caller="core:somebody-else",
@@ -906,6 +907,7 @@ def test_a_forked_worker_gets_a_fresh_client_and_an_exec_child_gets_none(tmp_pat
         "KIROCREW_APP_NAME": _A,
         "KIROCREW_GATEWAY_ORIGIN": "http://127.0.0.1:9",
         "KIROCREW_PROXY_SECRET": "per-app-secret",
+        "KIROCREW_SEL_ROUTE": "1",
     }
     env.pop("KIROCREW_SEL_CLIENT_PID", None)
     done = subprocess.run(

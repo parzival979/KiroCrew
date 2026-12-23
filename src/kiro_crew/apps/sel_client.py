@@ -54,7 +54,11 @@ import weakref
 from collections.abc import Callable
 from typing import Any
 
-from kiro_crew.constants import KIROCREW_SPAWNED_ENV, KIROCREW_SPAWNED_VALUE
+from kiro_crew.constants import (
+    KIROCREW_SEL_ROUTE_ENV,
+    KIROCREW_SPAWNED_ENV,
+    KIROCREW_SPAWNED_VALUE,
+)
 from kiro_crew.loopback_http import loopback_urlopen
 from kiro_crew.sel import SecurityEvent, _redact_and_clip
 
@@ -135,14 +139,23 @@ KIROCREW_SEL_CLIENT_PID_ENV = "KIROCREW_SEL_CLIENT_PID"
 
 
 def _backend_key() -> tuple[str, str, str] | None:
-    """The app name, origin and secret of a spawned backend, or None without all of them."""
+    """The app name, origin and secret of a spawned backend, or None without all of them.
+
+    The origin and the secret alone do not make a route: the gateway sets
+    ``KIROCREW_SEL_ROUTE`` only for an app that also holds the owner-enable marker, and
+    without the marker the route would answer 403 to every row.
+    """
     env = os.environ
     key = (
         env.get("KIROCREW_APP_NAME", "").strip(),
         env.get("KIROCREW_GATEWAY_ORIGIN", "").strip(),
         env.get("KIROCREW_PROXY_SECRET", ""),
     )
-    if env.get(KIROCREW_SPAWNED_ENV) != KIROCREW_SPAWNED_VALUE or not all(key):
+    if (
+        env.get(KIROCREW_SPAWNED_ENV) != KIROCREW_SPAWNED_VALUE
+        or not env.get(KIROCREW_SEL_ROUTE_ENV)
+        or not all(key)
+    ):
         return None
     return key
 

@@ -14179,7 +14179,7 @@ such residual there.
 explicit `app_name`. With neither it raises `LookupError` when the writer is built,
 so rows are never attributed to nobody, and `record` itself still never raises. The
 attribution is cooperative, as it is for `ctx.audit`. A spawned backend that has the gateway
-route (an origin and the app secret) does not hold the SEL key, and one without it keeps the key
+route (the owner-enable marker, an origin and the app secret, signalled by the one variable `KIROCREW_SEL_ROUTE`) does not hold the SEL key, and one without it keeps the key
 and signs locally with a warning: `sel()` returns `apps/sel_client.py`, which posts the row to the
 gateway's `POST /api/apps/{name}/_sel` route with the app-scoped token, and the
 gateway signs and appends it as `app:<name>`. The operation is normalized by

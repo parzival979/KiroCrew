@@ -48,8 +48,9 @@ def test_audit_log_from_a_backend_with_a_route_but_no_owner_marker_lands_as_a_ro
     """Origin and secret are set, but the token exchange needs the owner-enable marker.
 
     ``token_auth_tokens.validate_app_secret`` refuses a secret without
-    ``host_exec_granted(app)``, so the route is NOT usable. Masking the key then loses every
-    row (and refuses every ``critical`` write), so the key must stay and the row must land.
+    ``host_exec_granted(app)``, so the route is NOT usable. The child still gets the origin
+    and its proof as on main, but not ``KIROCREW_SEL_ROUTE``. Masking the key would lose every
+    row (and refuse every ``critical`` write), so the key must stay and the row must land.
     """
     import kiro_crew.apps.backend as bmod
 
@@ -66,12 +67,18 @@ def test_audit_log_from_a_backend_with_a_route_but_no_owner_marker_lands_as_a_ro
     monkeypatch.setattr(bmod.subprocess, "Popen", _popen)
     bmod.start_app_backend(_APP)
     child, masked = captured["env"], str(sel_hmac_key_path()) in seen["hidden"]
-    # No marker: no app token, so no route. The child gets no origin (and keeps its secret).
-    assert "KIROCREW_GATEWAY_ORIGIN" not in child and child.get("KIROCREW_PROXY_SECRET")
+    # No marker: no app token, so no route. The child keeps its origin and secret.
+    assert child.get("KIROCREW_GATEWAY_ORIGIN") and child.get("KIROCREW_PROXY_SECRET")
+    assert "KIROCREW_SEL_ROUTE" not in child and not masked
 
-    for k in ("KIROCREW_SPAWNED", "KIROCREW_APP_NAME", "KIROCREW_PROXY_SECRET"):
+    for k in (
+        "KIROCREW_SPAWNED",
+        "KIROCREW_APP_NAME",
+        "KIROCREW_PROXY_SECRET",
+        "KIROCREW_GATEWAY_ORIGIN",
+    ):
         monkeypatch.setenv(k, child[k])
-    monkeypatch.delenv("KIROCREW_GATEWAY_ORIGIN", raising=False)
+    monkeypatch.delenv("KIROCREW_SEL_ROUTE", raising=False)
     _Writer.rows = []
     monkeypatch.setattr("kiro_crew.sel.SecurityEventLog", _KeyMasked if masked else _Writer)
 

@@ -33,6 +33,7 @@ def spawned(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KIROCREW_APP_NAME", "plain-app")
     monkeypatch.setenv("KIROCREW_GATEWAY_ORIGIN", "http://127.0.0.1:8123")
     monkeypatch.setenv("KIROCREW_PROXY_SECRET", "per-app-secret")
+    monkeypatch.setenv("KIROCREW_SEL_ROUTE", "1")
 
 
 def _tree(root: Path) -> list[str]:
@@ -155,6 +156,7 @@ def test_a_gateway_without_the_spawn_marker_still_creates_its_key_and_writes(
         "KIROCREW_APP_NAME",
         "KIROCREW_GATEWAY_ORIGIN",
         "KIROCREW_PROXY_SECRET",
+        "KIROCREW_SEL_ROUTE",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -169,7 +171,12 @@ def test_the_spawn_marker_without_the_app_variables_still_writes_signed_rows(
     monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setenv("KIROCREW_SPAWNED", "1")
-    for name in ("KIROCREW_APP_NAME", "KIROCREW_GATEWAY_ORIGIN", "KIROCREW_PROXY_SECRET"):
+    for name in (
+        "KIROCREW_APP_NAME",
+        "KIROCREW_GATEWAY_ORIGIN",
+        "KIROCREW_PROXY_SECRET",
+        "KIROCREW_SEL_ROUTE",
+    ):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "trust").mkdir()
     (tmp_path / _KEY).write_bytes(b"k" * 32)
@@ -185,6 +192,7 @@ def test_a_backend_spawned_without_an_origin_has_no_route_and_still_signs(
     spawned, monkeypatch, tmp_path
 ) -> None:
     monkeypatch.delenv("KIROCREW_GATEWAY_ORIGIN")
+    monkeypatch.delenv("KIROCREW_SEL_ROUTE")  # the gateway sets it only with an origin
     (tmp_path / "trust").mkdir()
     (tmp_path / _KEY).write_bytes(b"k" * 32)
 
@@ -196,6 +204,21 @@ def test_a_backend_spawned_without_an_origin_has_no_route_and_still_signs(
     assert (tmp_path / _KEY).read_bytes() == b"k" * 32
 
 
+def test_a_backend_with_an_origin_but_no_route_signal_still_signs(
+    spawned, monkeypatch, tmp_path
+) -> None:
+    """An app with no owner-enable marker gets the origin and its secret, but no route."""
+    monkeypatch.delenv("KIROCREW_SEL_ROUTE")
+    (tmp_path / "trust").mkdir()
+    (tmp_path / _KEY).write_bytes(b"k" * 32)
+
+    log = SecurityEventLog(base_dir=tmp_path, sync=True)
+    log.log(_make_event(event_id="no-signal-1"))
+
+    assert _last_row(tmp_path)["event_id"] == "no-signal-1"
+    assert _last_row(tmp_path)["entry_hash"]
+
+
 def test_a_child_without_the_key_reads_the_log_as_unverifiable_not_tampered(
     monkeypatch, tmp_path
 ) -> None:
@@ -205,6 +228,7 @@ def test_a_child_without_the_key_reads_the_log_as_unverifiable_not_tampered(
         "KIROCREW_APP_NAME",
         "KIROCREW_GATEWAY_ORIGIN",
         "KIROCREW_PROXY_SECRET",
+        "KIROCREW_SEL_ROUTE",
     ):
         monkeypatch.delenv(name, raising=False)
     gateway_log = SecurityEventLog(base_dir=tmp_path, sync=True)
@@ -217,6 +241,7 @@ def test_a_child_without_the_key_reads_the_log_as_unverifiable_not_tampered(
     monkeypatch.setenv("KIROCREW_APP_NAME", "plain-app")
     monkeypatch.setenv("KIROCREW_GATEWAY_ORIGIN", "http://127.0.0.1:8123")
     monkeypatch.setenv("KIROCREW_PROXY_SECRET", "per-app-secret")
+    monkeypatch.setenv("KIROCREW_SEL_ROUTE", "1")
     child_log = SecurityEventLog(base_dir=tmp_path, sync=True)
 
     assert child_log.verify_integrity(detailed=True).status == "unverifiable"

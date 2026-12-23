@@ -22,6 +22,7 @@ _BACKEND_ENV = {
     "KIROCREW_APP_NAME": "pin-app",
     "KIROCREW_GATEWAY_ORIGIN": "http://127.0.0.1:8123",
     "KIROCREW_PROXY_SECRET": "per-app-secret",
+    "KIROCREW_SEL_ROUTE": "1",
 }
 
 

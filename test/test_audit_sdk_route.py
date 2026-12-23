@@ -49,6 +49,7 @@ def _spawned(monkeypatch: pytest.MonkeyPatch, origin: str, rec: Any) -> None:
         "KIROCREW_APP_NAME": _A,
         "KIROCREW_GATEWAY_ORIGIN": origin,
         "KIROCREW_PROXY_SECRET": "per-app-secret",
+        "KIROCREW_SEL_ROUTE": "1",
     }.items():
         monkeypatch.setenv(k, v)
     from kiro_crew.apps import sel_client
