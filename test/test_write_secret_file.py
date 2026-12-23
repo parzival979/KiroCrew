@@ -8,7 +8,13 @@ import stat
 from unittest.mock import patch
 
 import pytest
+from windows_sim import (
+    atomic_write_retries_as_on_windows,
+    open_sharing_violation,
+    unlink_sharing_violation,
+)
 
+from kiro_crew import atomic_write, platform_compat
 from kiro_crew.dashboard.server import _write_secret_file
 from kiro_crew.testing.links import make_dir_link
 
@@ -71,3 +77,65 @@ class TestWriteSecretFile:
             _write_secret_file(secret_path, "s")
 
         assert stat.S_IMODE(target.stat().st_mode) == before
+
+
+class TestWriteSecretFileHeldByAnotherProgram:
+    """A Windows handle that denies write sharing refuses the open of an existing secret."""
+
+    def test_a_brief_hold_delays_the_write(self, tmp_path):
+        secret_path = tmp_path / "gateway-1.secret"
+        secret_path.write_text("old", encoding="utf-8")
+        os.chmod(secret_path, 0o644)
+
+        with (
+            patch.object(
+                platform_compat, "restrict_to_owner", wraps=platform_compat.restrict_to_owner
+            ) as lockdown,
+            atomic_write_retries_as_on_windows(),
+            open_sharing_violation(match=secret_path.name, times=2) as held,
+        ):
+            _write_secret_file(secret_path, "new")
+
+        assert held["n"] == 3
+        assert secret_path.read_text(encoding="utf-8") == "new"
+        lockdown.assert_called_once_with(secret_path)
+        if os.name != "nt":
+            assert stat.S_IMODE(secret_path.stat().st_mode) == 0o600
+
+    def test_a_hold_that_outlasts_the_retry_raises_and_removes_the_file(self, tmp_path):
+        secret_path = tmp_path / "gateway-1.secret"
+        secret_path.write_text("old", encoding="utf-8")
+
+        with (
+            atomic_write_retries_as_on_windows(),
+            open_sharing_violation(match=secret_path.name, times=10_000) as held,
+        ):
+            with pytest.raises(PermissionError, match="sharing violation"):
+                _write_secret_file(secret_path, "new")
+
+        assert held["n"] == atomic_write._REPLACE_MAX_ATTEMPTS
+        assert not secret_path.exists()
+
+    def test_a_holder_that_also_denies_delete_still_raises_the_open_error(self, tmp_path):
+        secret_path = tmp_path / "gateway-1.secret"
+        secret_path.write_text("old", encoding="utf-8")
+
+        with (
+            atomic_write_retries_as_on_windows(),
+            open_sharing_violation(match=secret_path.name, times=10_000),
+            unlink_sharing_violation(match=secret_path.name, times=10_000),
+        ):
+            with pytest.raises(PermissionError, match="opening"):
+                _write_secret_file(secret_path, "new")
+
+        assert secret_path.read_text(encoding="utf-8") == "old"
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows retries a refused open")
+    def test_posix_reports_a_refused_open_at_once(self, tmp_path):
+        secret_path = tmp_path / "gateway-1.secret"
+
+        with open_sharing_violation(match=secret_path.name, times=10_000) as held:
+            with pytest.raises(PermissionError):
+                _write_secret_file(secret_path, "new")
+
+        assert held["n"] == 1
