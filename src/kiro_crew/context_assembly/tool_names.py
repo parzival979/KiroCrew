@@ -137,8 +137,35 @@ def _direct_block() -> str:
     )
 
 
+_WRITE_LIMIT_LINE = (
+    "- File writes: Windows lets this harness create or change files only in the session's "
+    "project folder, its session scratch folder, its own state folders and its temp folder. A "
+    "write anywhere else in the user's home folder or on the disk fails with `Access is "
+    "denied` even after the user approves it. Do not try it another way: write the file in "
+    "the project folder, then tell the user about this limit and that they can move the file "
+    "themselves or pick another project folder for the chat.\n"
+)
+
+
+def windows_write_limit(backend: str | None) -> bool:
+    """Whether *backend*'s sessions on this host run behind the Windows harness mask.
+
+    A harness on the mask's table starts on native Windows behind the mask or not at
+    all (``tool_gate.sandbox_floor_refusal``), so for a session that runs, the table
+    answers without the blocking host probe.
+    """
+    # Function-local by the context_assembly owners' contract (memory-skills-hooks spec,
+    # Context Builder): at module scope an owner imports only its sibling owners.
+    from kiro_crew import platform_compat
+    from kiro_crew.agent_sdk.tool_gate import WINDOWS_MASK_STATE_FOLDERS
+
+    return platform_compat.IS_WINDOWS and backend in WINDOWS_MASK_STATE_FOLDERS
+
+
 def tool_names_block(provider_type: str | None, agent: str | None = None) -> str:
     """The tool-calling guidance for the selected provider, otherwise ``\"\"``.
+
+    A harness behind the Windows harness mask also reads where it can write.
 
     On KAS it also follows *agent* (``None`` is the default agent), because KAS
     keeps an MCP tool direct per agent and the block names ``memory_recall``. A
@@ -163,7 +190,10 @@ def tool_names_block(provider_type: str | None, agent: str | None = None) -> str
     }
     backend = backend_of_provider_label(provider_type)
     build = builders.get(backend) if backend is not None else None
-    return build() if build is not None else ""
+    block = build() if build is not None else ""
+    if block and windows_write_limit(backend):
+        block = block.removesuffix(_CLOSING) + _WRITE_LIMIT_LINE + _CLOSING
+    return block
 
 
 def _kas_block(agent: str | None) -> str:

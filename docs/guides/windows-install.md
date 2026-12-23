@@ -477,7 +477,11 @@ mechanism, the Windows harness mask:
   on a credential file is edited.
 - The harness can write only its project folder, its own state folder
   (`%USERPROFILE%\.codex`, `.copilot`, OpenCode's four folders, `.strands`), its session
-  scratch and its temp folder. Those folders get a Low label.
+  scratch and its temp folder. Those folders get a Low label. Windows refuses any
+  other write, in your user folder for example, even after you approve it. The agent
+  is told this when its session starts, and the chat says it once, before the first
+  approval card for a call that can write. To put a file elsewhere, move it there
+  yourself or pick another project folder.
 
 What to know before you rely on it:
 

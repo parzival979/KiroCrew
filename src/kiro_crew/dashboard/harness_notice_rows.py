@@ -34,6 +34,9 @@ from kiro_crew.agent_sdk.drivers.acp_vocab import (
     SEVERITY_WARNING,
     title_ends_sentence,
 )
+from kiro_crew.agent_sdk.tool_gate import label_for
+from kiro_crew.apps.agent_launch import launch_provider_backend
+from kiro_crew.context_assembly.tool_names import windows_write_limit
 from kiro_crew.dashboard import gateway_notice as gn
 from kiro_crew.dashboard.system_notices import HARNESS_ADVISORY_KIND
 from kiro_crew.security import redact
@@ -86,6 +89,42 @@ def notice_row(notice: Any) -> tuple[str, dict[str, Any] | None] | None:
             gn.gateway_notice_meta(gn.GATEWAY_NOTICE_HARNESS_MODE_CHANGED, mode=name),
         )
     return None
+
+
+#: Tool kinds that write nothing, so their approval says nothing about the write limit.
+_READ_ONLY_KINDS = frozenset({"read", "search", "fetch", "think"})
+
+
+def note_write_limit(slot: Any, provider: Any, event: Any, *, read_only: bool) -> None:
+    """Say once per chat, before the card for *event*, where its harness can write.
+
+    Only for a harness the Windows harness mask covers: Windows refuses its writes
+    outside the project folder and the harness's own state, scratch and temp folders
+    (the row's "internal folders") whatever the person answers. Silent for a call that
+    writes no file by its kind (*read_only* is a read-only shell command) and for an
+    MCP tool. The chat's own rows are the once-per-chat record, so it outlives a
+    gateway restart, and a chat moved to another masked harness is told again.
+    """
+    if read_only or event.mcp_server_name or event.tool_kind in _READ_ONLY_KINDS:
+        return
+    backend = launch_provider_backend(provider)
+    if backend is None or not windows_write_limit(backend):
+        return
+    harness = label_for(backend)
+    meta = gn.gateway_notice_meta(gn.GATEWAY_NOTICE_HARNESS_WRITE_LIMIT, harness=harness)
+    if any(
+        isinstance(told := row.get("meta"), dict) and meta.items() <= told.items()
+        for row in slot.messages
+    ):
+        return
+    slot.append(
+        "notice",
+        f"{_GLYPH_WARNING} On Windows, {harness} can write only in this chat's project folder "
+        "and its own internal folders, whatever you approve. To put a file elsewhere, move it "
+        "there yourself or pick another project folder.",
+        "msg msg-warn",
+        meta=meta,
+    )
 
 
 def _task_row(notice: Any) -> tuple[str, dict[str, Any]] | None:

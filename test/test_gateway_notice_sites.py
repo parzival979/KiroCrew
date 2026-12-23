@@ -317,3 +317,85 @@ async def test_reasonless_rejection_notice_stays_tokenless() -> None:
     (row,) = slot.appended
     assert row["content"] == "Blocked: some other refusal"
     assert row["meta"] is None
+
+
+# --- Where a harness behind the Windows harness mask can write, said before its card.
+def _provider(backend: str):
+    from types import SimpleNamespace
+
+    from kiro_crew.agent_sdk.capabilities import capabilities_for
+
+    return SimpleNamespace(capabilities=capabilities_for(backend))
+
+
+def _ask(kind: str = "edit", server: str = ""):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(tool_kind=kind, mcp_server_name=server)
+
+
+def test_write_limit_is_said_once_per_chat_and_harness(monkeypatch) -> None:
+    from kiro_crew.dashboard.harness_notice_rows import note_write_limit
+
+    monkeypatch.setattr("kiro_crew.platform_compat.IS_WINDOWS", True)
+    slot = _Slot(messages=[{"role": "user", "content": "hi"}])
+    # OpenCode's own ask for a path outside the project arrives as kind "other".
+    for backend, kind in (("opencode", "other"), ("opencode", "execute"), ("codex", "edit")):
+        note_write_limit(slot, _provider(backend), _ask(kind), read_only=False)
+    assert [(_notice(row), _args(row)) for row in slot.appended] == [
+        (gn.GATEWAY_NOTICE_HARNESS_WRITE_LIMIT, {"harness": "OpenCode"}),
+        (gn.GATEWAY_NOTICE_HARNESS_WRITE_LIMIT, {"harness": "OpenAI Codex"}),
+    ]
+    limit = "OpenCode can write only in this chat's project folder and its own internal folders"
+    assert limit in slot.appended[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("windows", "backend", "ask", "read_only"),
+    [
+        (False, "opencode", _ask(), False),
+        (True, "goose", _ask(), False),
+        (True, "opencode", _ask("read"), False),
+        (True, "opencode", _ask(server="github"), False),
+        (True, "opencode", _ask("execute"), True),
+    ],
+)
+def test_write_limit_is_silent_where_it_does_not_apply(
+    monkeypatch, windows, backend, ask, read_only
+) -> None:
+    from kiro_crew.dashboard.harness_notice_rows import note_write_limit
+
+    monkeypatch.setattr("kiro_crew.platform_compat.IS_WINDOWS", windows)
+    slot = _Slot()
+    note_write_limit(slot, _provider(backend), ask, read_only=read_only)
+    assert slot.appended == []
+
+
+@pytest.mark.asyncio
+async def test_the_write_limit_row_comes_before_the_approval_card(tmp_path, monkeypatch) -> None:
+    import asyncio
+
+    import dashboard_approval_helpers as h
+
+    from kiro_crew.dashboard.chat import _run_chat
+
+    monkeypatch.setattr(
+        "kiro_crew.dashboard.harness_notice_rows.windows_write_limit", lambda b: b == "opencode"
+    )
+    state, client = h._make_state(tmp_path, context_builder=h._context_builder())
+    client.capabilities = _provider("opencode").capabilities
+    slot = h._make_slot("chat-1-limit")
+    h._set_stream(client, [h._permission_event(), h._complete_event()])
+    answer = asyncio.create_task(h._answer_approval(slot, "req-1", "approved"))
+    try:
+        with h._patch_stats():
+            await asyncio.wait_for(_run_chat(state, slot, "hello"), timeout=default_timeout())
+    finally:
+        await h._drain(answer)
+    shown = [
+        row["role"]
+        for row in slot.messages
+        if row["role"] == "permission"
+        or (row.get("meta") or {}).get("notice") == gn.GATEWAY_NOTICE_HARNESS_WRITE_LIMIT
+    ]
+    assert shown == ["notice", "permission"]

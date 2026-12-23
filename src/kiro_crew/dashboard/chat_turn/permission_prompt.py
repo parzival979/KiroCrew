@@ -27,6 +27,7 @@ from kiro_crew.dashboard.grant_answers import (
     takes_answers,
     turn_grant,
 )
+from kiro_crew.dashboard.harness_notice_rows import note_write_limit
 from kiro_crew.dashboard.slack_reconnect_wait import (
     APPROVAL_NOTICE,
     slack_reply_client,
@@ -517,6 +518,7 @@ async def _on_permission_prompt(
         # Only a card someone can still answer gets the held notices.
         for _notice in _declined_grant_notices.values():
             slot.append("system", _notice, "msg msg-info")
+        note_write_limit(slot, client, event, read_only=bool(perm_meta.get("is_read_only")))
     if (
         # A reconnect took the client this turn mirrors through: wait for it
         # BEFORE the card's future exists, so a turn cancelled in the wait leaves
