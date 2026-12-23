@@ -8577,6 +8577,19 @@ record before the delete wrote it can reinstall that one skill; the record still
 the name, so later starts leave the reinstalled copy untouched (no update, no
 removal) and deleting it again removes it for good.
 
+**A held file never costs a deploy skill its managed marker.** `_register_core_skills`
+replaces every copy that carries `.kirocrew-managed` at each gateway start. It builds the
+complete new copy in the hidden folder `.<name>.kirocrew-refresh`, moves the installed
+copy into that folder, moves the new one to the skill's name, and removes the folder. A
+copy that fails (a full disk) still raises, with the installed copy untouched. Windows
+refuses a move while another process holds a file in the folder open: `rename_with_retry`
+waits out a brief hold (about half a second), and a longer one is logged and leaves the
+installed copy whole and managed, so the start goes on and the next start refreshes it. A
+refused move on POSIX raises, with the installed copy moved back. The hidden folder
+carries its own `.kirocrew-managed`, removed last. A leftover with that marker is removed
+by a later pass; one without it is never removed unless it is empty. While either stays,
+the skill is not refreshed and a warning names the folder.
+
 **The Context-budget switch survives updates.** `inject_on_trigger: false` is the
 one user-mutable setting on a built-in skill, written into the installed
 `SKILL.md` by `set_inject_on_trigger`. A packaged `SKILL.md` never carries it, so

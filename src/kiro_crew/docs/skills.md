@@ -141,7 +141,7 @@ A script that copies only your own skills out of `~/.kiro/crew/skills/` (to a ba
 | Marker | Where | Means |
 |---|---|---|
 | `.builtin-skill-provenance` | a file in the skill's folder | a built-in skill (a hidden `.<name>.superseded` copy carries it too) |
-| `.kirocrew-managed` | a file in the skill's folder | a deploy skill Kiro Crew manages (`artifact-deploy`, `deploy-web`) |
+| `.kirocrew-managed` | a file in the skill's folder | a deploy skill Kiro Crew manages (`artifact-deploy`, `deploy-web`; a hidden `.<name>.kirocrew-refresh` work folder carries it too) |
 | `.app-skill-links.json` | one file in `~/.kiro/crew/skills/` | the app that owns each app-skill link |
 | `app:` | a line in the frontmatter of a skill that also carries `.builtin-skill-provenance` | that built-in skill belongs to the named app |
 

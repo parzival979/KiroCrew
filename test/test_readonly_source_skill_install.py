@@ -329,19 +329,6 @@ class TestDeployManagedReplacement:
 
         assert (installed / ".kirocrew-managed").exists()
 
-    def test_a_surviving_managed_copy_still_fails_loud(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """rmtree_force never raises; a tree that survives it is a genuinely
-        failed install and must keep the fail-loud contract."""
-        import kiro_crew.deploy as deploy_pkg
-
-        self._install_once(tmp_path, monkeypatch)
-        monkeypatch.setattr(deploy_pkg, "rmtree_force", lambda _p: False)
-
-        with pytest.raises(OSError, match="could not remove"):
-            deploy_pkg._register_core_skills()
-
 
 class TestDeployLinkMigrationIsJunctionAware:
     """The migration branch of ``_register_core_skills`` detaches a LINK at

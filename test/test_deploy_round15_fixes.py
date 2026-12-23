@@ -119,7 +119,7 @@ class TestDeploySkillsCopyNotSymlink:
 
     def test_managed_marker_written_on_copy(self):
         assert "_MANAGED_MARKER" in DEPLOY_INIT
-        assert '(link / _MANAGED_MARKER).write_text("")' in DEPLOY_INIT
+        assert '(new / _MANAGED_MARKER).write_text("")' in DEPLOY_INIT
 
     def test_skills_discoverable_after_copy(self):
         """Integration: install skills into a tmp root, verify _find_skills finds them."""
