@@ -419,6 +419,54 @@ class _HistoryDeleteClaim:
     #: captured here for the same reason every other field is: after the
     #: teardown there is nothing left to ask.
     acp_session_id: str | None = None
+    #: The crew-log units of a row with NO open slot, listed before the unlink
+    #: (:func:`_closed_row_units`). The teardown reads them only when *slot* is None.
+    closed_row_units: frozenset[str] = frozenset()
+
+
+def _row_slot_spellings(key: str) -> set[str]:
+    """Every slot key a crew-log header of history row *key* may name."""
+    return {
+        key,
+        transcript_stem(key),
+        key.removeprefix("dashboard:"),
+        *_history_delete_candidate_keys(key),
+    }
+
+
+#: How long the listing below waits for queued crew-log entries (a just-written opening).
+_CLOSED_ROW_FLUSH_SECS = 2.0
+
+
+def _closed_row_units(key: str) -> frozenset[str]:
+    """The crew-log units history row *key* ran under, proved without a live slot.
+
+    A slot key is recyclable and a tab can be linked to another conversation, so a header
+    naming the row's slot is not enough: the unit's own ``session/opened`` must also record
+    a session key whose transcript is this row. Both lines sit in the fenced crew-log tree
+    and are never rewritten. A unit whose opening records no key is not proved.
+
+    Called BEFORE the unlink, so a conversation that starts on the key afterwards is never
+    listed. Blocking file I/O. Never raises: what cannot be read proves nothing.
+    """
+    try:
+        from kiro_crew.crew_log import emit as crew_log_emit
+        from kiro_crew.crew_log import store as crew_log_store
+        from kiro_crew.crew_log.schema import KIND_SESSION
+
+        crew_log_emit.flush(timeout=_CLOSED_ROW_FLUSH_SECS)
+        own_stems = set(transcript_stems(key))
+        by_slot = crew_log_store.session_units_by_slot()
+        return frozenset(
+            unit
+            for slot_key in _row_slot_spellings(key)
+            for unit in by_slot.get(slot_key, ())
+            if (opened := crew_log_store.unit_opened_session_key(KIND_SESSION, unit))
+            and transcript_stem(opened) in own_stems
+        )
+    except Exception:
+        logger.warning("History delete: could not list the crew logs of %s", key, exc_info=True)
+        return frozenset()
 
 
 def _history_delete_candidate_keys(key: str) -> tuple[str, ...]:
@@ -739,6 +787,11 @@ def _delete_history_session(
     record. A refusal propagates, so nothing is unlinked when the exclusion cannot be
     written.
     """
+    # Listed outside the lock, which a slow crew-log flush must not hold. A verified slot
+    # claim takes its units from *exclude* instead.
+    row_units: frozenset[str] = frozenset()
+    if claim.slot is None or not claim.path_match_verified:
+        row_units = _closed_row_units(key)
     # ``delete_session`` re-enters one of these locks on the same worker thread.
     # Acquire every stable stem in deterministic order so canonical Slack restore
     # and a legacy-file delete cannot synchronize on different sidecars.
@@ -771,6 +824,7 @@ def _delete_history_session(
             resolved_claim = replace(
                 resolved_claim,
                 cron_owner_keys=frozenset(owner_keys),
+                closed_row_units=row_units,
             )
             if (
                 exclude is not None
