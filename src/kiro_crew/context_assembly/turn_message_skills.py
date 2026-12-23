@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from kiro_crew.skills import SkillsLoader
 
 logger = logging.getLogger("kiro_crew.context")
@@ -28,20 +27,47 @@ logger = logging.getLogger("kiro_crew.context")
 _COMPUTER_USE_SKILL = "computer-use"
 
 
-def _mapped_trigger_keys(
+def _mapped_trigger_rows(
     skills: SkillsLoader, project: str | Path | None, mapped: list[str]
-) -> set[str]:
-    """The keys a mapped agent's triggers may inject.
+) -> dict[str, dict]:
+    """Mapped catalog rows whose existing trigger keys can select them.
 
-    Triggers match and load the copy that wins each key, so a key whose mapped
-    copy is not that winner (it carries its own ``mapping_root``) must not
-    trigger: it would inject the other copy's body.
+    Trigger matching scores the winning copy's frontmatter, so a selected copy
+    another root shadows cannot safely supply the body or pointer.
     """
     return {
-        row["key"]
+        str(row["key"]): row
         for row in skills.scoped_skills(project_dir=project, only=mapped)
         if not row.get("mapping_root")
     }
+
+
+def _mapped_trigger_keys(
+    skills: SkillsLoader, project: str | Path | None, mapped: list[str]
+) -> set[str]:
+    """The keys a mapped agent's triggers may inject."""
+    return set(_mapped_trigger_rows(skills, project, mapped))
+
+
+def _mapped_trigger_hint(skills: SkillsLoader, names: list[str], rows: dict[str, dict]) -> str:
+    """Render pointer-only mapped rows without looking their keys up again."""
+    lines = [
+        f"- **{rows[name]['name']}**: "
+        f"{skills._short_desc(rows[name]['description'] or name, suffix='…')} → "
+        f"`{rows[name]['path']}`"
+        for name in names
+        if name in rows and not rows[name].get("confine_root")
+    ]
+    if not lines:
+        return ""
+    return (
+        "[Relevant skills for this message]\n"
+        "These skills match this message. If one applies, read its file "
+        "before acting — unless it already appears earlier in this "
+        "conversation, in which case you already have its instructions.\n"
+        + "\n".join(lines)
+        + "\n[End of relevant skills]\n\n"
+    )
 
 
 def append_triggered_skills(
@@ -153,6 +179,7 @@ def append_triggered_skills(
             trigger_text, project_dir=project, select=select, unusable=unusable, only=listed
         )
         mapped: list[str] = []
+        mapped_rows: dict[str, dict] = {}
         if triggered:
             from kiro_crew.agent_discovery import SkillScopeResolutionError
 
@@ -179,11 +206,17 @@ def append_triggered_skills(
                 )
                 triggered = []
         if mapped:
-            allowed = _mapped_trigger_keys(self.skills, project, mapped)
-            triggered = [key for key in triggered if key in allowed]
+            mapped_rows = _mapped_trigger_rows(self.skills, project, mapped)
+            triggered = [key for key in triggered if key in mapped_rows]
 
         if triggered:
-            enforced, pointer_only = self.skills.split_triggered(triggered, project)
+            if mapped:
+                enforced = [
+                    name for name in triggered if bool(mapped_rows[name].get("inject_on_trigger"))
+                ]
+                pointer_only = [name for name in triggered if name not in enforced]
+            else:
+                enforced, pointer_only = self.skills.split_triggered(triggered, project)
             # Log the split: a pointer the agent never reads leaves no other trace.
             logger.info(
                 "Triggered skills: %s (bodies=%s pointers=%s)",
@@ -195,9 +228,21 @@ def append_triggered_skills(
             # dedup decision runs once as a single guarded transaction.
             loadable: list[tuple[str, str, str]] = []
             for name in enforced:
-                # Pass the project: a matched project skill loads as None
-                # without it. Its read goes through the containment-checked reader.
-                content = self.skills.load_skill(name, project)
+                if mapped:
+                    from kiro_crew import skills as sk
+
+                    row = mapped_rows[name]
+                    entry = sk._ScopedSkillEntry(
+                        name,
+                        Path(str(row["path"])),
+                        row.get("confine_root"),
+                        row.get("mapping_root"),
+                    )
+                    # Trigger injection uses the global file-read bound, not
+                    # the exact-read response capacity.
+                    content = self.skills._read_selected_skill(entry, None)
+                else:
+                    content = self.skills.load_skill(name, project)
                 if content:
                     stripped = self.skills.strip_frontmatter(content)
                     # Keyed by the body's hash, so an edited skill re-injects.
@@ -207,8 +252,16 @@ def append_triggered_skills(
             # the rest; a fresh or re-injected window resets the record.
             # Confined project skills have no pointer form (trigger_hint omits
             # them), so they are never demoted and always re-inject.
-            confined = self.skills.confined_triggered(
-                [name for name, _stripped, _digest in loadable], project
+            confined = (
+                {
+                    name
+                    for name, _stripped, _digest in loadable
+                    if mapped_rows[name].get("confine_root")
+                }
+                if mapped
+                else self.skills.confined_triggered(
+                    [name for name, _stripped, _digest in loadable], project
+                )
             )
             demote = self._dedup_triggered_bodies(
                 skill_bodies_session,
@@ -233,7 +286,11 @@ def append_triggered_skills(
             # A demoted body still tells the agent the skill applies: hand
             # it the same pointer line an `inject_on_trigger: false` skill
             # gets, preserving match order (enforced before opted-out).
-            hint = self.skills.trigger_hint(demoted + pointer_only, project)
+            hint = (
+                _mapped_trigger_hint(self.skills, demoted + pointer_only, mapped_rows)
+                if mapped
+                else self.skills.trigger_hint(demoted + pointer_only, project)
+            )
             if hint:
                 parts.append(ctx._neutralize_structural_markers(hint))
             # The matcher's `skill_trigger` row is written before this dedup and

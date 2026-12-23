@@ -568,13 +568,16 @@ def _legacy_context(
     scopes pinned skills exactly as the lazy-load path does — the default
     block must not be the one that leaks a repo-scoped skill.
     """
+    from kiro_crew import skills as sk  # circular import: the facade imports this module
+
+    selected = {str(s["key"]): s for s in all_skills}
     always = loader.get_always_skills(project_dir)
     if restricted:
-        allowed = {s["key"] for s in all_skills} | {s["name"] for s in all_skills}
-        # Always-loading reads the winning copy by key, so a key whose mapped
-        # copy is another root's (it carries its own mapping_root) is left out.
+        # Trigger and always metadata come from the winning copy. A mapped
+        # shadowed copy therefore cannot safely supply this body's bytes, and
+        # a frontmatter name is not a selected catalog key.
         shadowed = {s["key"] for s in all_skills if s.get("mapping_root")}
-        always = [a for a in always if a in allowed and a not in shadowed]
+        always = [a for a in always if a in selected and a not in shadowed]
     parts: list[str] = []
     project_skills = [s for s in all_skills if s.get("confine_root")]
     project_keys = {s["key"] for s in project_skills}
@@ -583,7 +586,17 @@ def _legacy_context(
     for name in always:
         if name in project_keys:
             continue
-        content = loader.load_skill(name, project_dir)
+        if restricted:
+            row = selected[name]
+            entry = sk._ScopedSkillEntry(
+                name,
+                Path(str(row["path"])),
+                row.get("confine_root"),
+                row.get("mapping_root"),
+            )
+            content = loader._read_selected_skill(entry, None)
+        else:
+            content = loader.load_skill(name, project_dir)
         if content:
             stripped = loader.strip_frontmatter(content)
             parts.append(f"### Skill: {name}\n\n{stripped}")

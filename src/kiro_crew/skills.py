@@ -94,6 +94,7 @@ from kiro_crew.skill_runtime import catalog as _catalog
 from kiro_crew.skill_runtime import delivery as _delivery
 from kiro_crew.skill_runtime import listing as _listing
 from kiro_crew.skill_runtime import read_credit as _read_credit
+from kiro_crew.skill_runtime import scoped_memo as _scoped_memo
 from kiro_crew.skill_runtime import search as _search
 from kiro_crew.skill_runtime import shared_walk as _shared_walk  # noqa: F401
 from kiro_crew.skill_runtime import versions as _versions
@@ -469,6 +470,9 @@ class SkillsLoader:
             int,
             tuple[list[tuple[str, Path, str | None]], tuple[frozenset[str], frozenset[str]], list],
         ] = {}
+        #: ``id(catalog list) -> what skill scoping keeps for it``; see
+        #: ``skill_runtime.scoped_memo``.
+        self._scoped_memo: dict[int, _scoped_memo.ScopedListMemo] = {}
         #: ``(path, fingerprint) -> resolves into a shipped root``; see
         #: ``skills_selection._is_user_authored``.
         self._shipped_root_memo: dict[tuple[str, str], bool] = {}
@@ -593,6 +597,7 @@ class SkillsLoader:
     _confined_frontmatter_and_size = _body_reads._confined_frontmatter_and_size
     load_skill = _body_reads.load_skill
     _read_global_skill_text = _body_reads._read_global_skill_text
+    _read_selected_skill = _body_reads._read_selected_skill
     _emit_lazy_load_metric = staticmethod(_body_reads._emit_lazy_load_metric)
     read_scoped_skill = _body_reads.read_scoped_skill
     read_scoped_skill_page = _body_reads.read_scoped_skill_page

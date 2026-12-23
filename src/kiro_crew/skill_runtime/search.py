@@ -141,14 +141,16 @@ def _body_matches(
         cap = sk.PROJECT_SKILL_BODY_CAP if skill.get("confine_root") else None
         if cap is not None and int(skill.get("size_bytes", 0)) > cap:
             continue
-        # Read to match the terms; no skill is loaded for anyone.
+        # Read to match the terms; no skill is loaded for anyone. The row
+        # carries the exact path and confinement selected for this scope.
+        entry = sk._ScopedSkillEntry(
+            str(skill["key"]),
+            Path(str(skill["path"])),
+            skill.get("confine_root"),
+            skill.get("mapping_root"),
+        )
         with reads_are_not_loads():
-            if skill.get("mapping_root") is not None:
-                body = loader._read_global_skill_text(
-                    Path(skill["path"]), cap, canonical_root=skill.get("mapping_root")
-                )
-            else:
-                body = loader.load_skill(str(skill["key"]), project_dir, max_bytes=cap)
+            body = loader._read_selected_skill(entry, cap)
         content = (body or "").lower()
         matched = {term for term in terms if _body_term_hits(content, [term])}
         if matched:

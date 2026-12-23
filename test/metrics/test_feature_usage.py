@@ -258,7 +258,8 @@ def test_every_lazy_load_emit_names_its_skill():
         and isinstance(n.func, ast.Attribute)
         and n.func.attr == "_emit_lazy_load_metric"
     ]
-    assert len(calls) == 4
+    # Four exits in ``load_skill`` plus the selected-row reader.
+    assert len(calls) == 5
     for call in calls:
         assert "skill" in {k.arg for k in call.keywords}, call.lineno
 

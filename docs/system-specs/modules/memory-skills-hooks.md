@@ -8695,8 +8695,22 @@ still serves (a superseded generation is dropped on the next store), at most 16 
 them and `_VISIBLE_MEMO_MAX_ROWS` (32,768) catalog rows in total; a larger catalog is
 filtered per read, uncached and never truncated. An out-of-band edit of a
 flat skill's `app:` frontmatter line is therefore seen at the next catalog
-revalidation (a new list object), not on the very next read. The owner roots are
-resolved once per catalog TTL (`_owner_roots`), and until a walk vets the stored rows a
+revalidation (a new list object), not on the very next read. `_scoped_entries`, which
+expands an agent's `skill://` mapping on every turn, keeps its catalog-wide app-gated
+rows and each row's strict mapping resolve against the served list the same way
+(`skill_runtime/scoped_memo.py`, within the same bounds and dropped with the visible
+memo): the catalog-wide app gate runs again only when the disabled or released set
+changes, and the broad mapping match (`_matches_any`) resolves every catalog path once
+per list. Selection then re-checks only the candidate rows against the live app gate and
+a fresh mapping resolve, before choosing one copy per key; a stale winner falls through
+to the next live selected copy. Every `_scoped_entries` consumer therefore receives the
+same live selection, including scoped enumeration, trigger loading and both pinned-body
+paths. External mapping-walk rows enter after catalog app gating and skip that gate, so
+their `mapped/<digest>/<name>` provenance is never treated as an app owner. An exact-key
+body read repeats the selected row's live check to close the selection-to-open race. A
+retargeted link therefore cannot serve instructions the mapping or applicable app gate
+now refuses, while catalog-wide work stays memoized until the next rebuild. The owner
+roots are resolved once per catalog TTL (`_owner_roots`), and until a walk vets the stored rows a
 flat row's saved metadata answers its `app:` line while its stat fingerprint matches,
 as `list_skills` already caches it (`_prime_gate_frontmatter`): a restarted process
 reads and vets only the files the index holds no current row for.
@@ -9525,9 +9539,9 @@ tree. The unscoped catalog serves the first copy per key; a mapped scope
 matches its mappings against every copy, after the disabled-app filter, and
 serves the first matched copy per key. A matched copy another root won is read
 by its own path, fenced to the narrowest admitted root (this loader's roots
-plus the provider roots) that holds it. Budgeted always-loading reads a pinned
-body by path, so it serves that copy; triggers and the unbudgeted legacy
-renderer read the winning copy by key, so they leave it out. The body search
+plus the provider roots) that holds it. Budgeted always-loading, triggers and
+the unbudgeted legacy renderer all read the selected copy by its path, so each
+serves the copy the mapping matched, never the winning copy by key. The body search
 index is keyed by path
 so scopes serving different copies of one key do not overwrite each other's
 entry. A project copy whose key an operator root holds is still dropped.
@@ -10300,6 +10314,18 @@ stay hidden, and `repo_scope` is still checked by the caller. Two limits are del
 authority and a second resolution path running beside it is how the two drift apart;
 and it withholds the confined project tier, whose containment is knowable only from
 the enumeration.
+
+For a complete scoped catalog, the selected row is both the row checked live and
+the row opened. A rejected same-key copy falls through before its key is taken.
+Each `_scoped_entries` call expands mapping prefixes once, then rechecks only each
+row's target and app gate. Body reads use the selected path through project
+confinement or the admitted canonical-root global reader. Exact reads, pinned
+delivery and search never re-resolve the body by key. Trigger matching and legacy
+always-loading still derive decision metadata from the winning copy, so both leave
+out a mapped row carrying `mapping_root` instead of pairing one copy's decision
+with another copy's body. A body read takes a fresh scoped selection, so a primary
+same-key copy that appears before the next catalog rebuild cannot replace an
+extra-root copy the mapping selected on surfaces that deliver it.
 
 **What still costs O(N) per turn, and what does not.** `list_skills` does not stat
 every unconfined row on the calling thread to decide whether its persisted metadata

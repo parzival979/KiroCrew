@@ -826,8 +826,8 @@ class TestDecliningOneBodyDoesNotCostTheCatalog:
         """The caller must read the ONE key the index declines, not the catalog.
 
         This is the whole point of a per-key answer: declining for the whole call
-        would send every body back through ``load_skill`` on every search, which is
-        the cost this index exists to remove.
+        would send every body back through the selected-row reader on every search,
+        which is the cost this index exists to remove.
         """
         skills = tmp_path / "skills"
         for n in range(5):
@@ -838,13 +838,13 @@ class TestDecliningOneBodyDoesNotCostTheCatalog:
         loader.search_skills("warmup")  # build the index once
 
         read: list[str] = []
-        original = loader.load_skill
+        original = loader._read_selected_skill
 
-        def counting(key, *args, **kwargs):
-            read.append(str(key))
-            return original(key, *args, **kwargs)
+        def counting(entry, max_bytes, *args, **kwargs):
+            read.append(str(entry.key))
+            return original(entry, max_bytes, *args, **kwargs)
 
-        monkeypatch.setattr(loader, "load_skill", counting)
+        monkeypatch.setattr(loader, "_read_selected_skill", counting)
         assert [h["key"] for h in loader.search_skills("tailneedle")] == ["huge"]
         assert read == ["huge"]
 

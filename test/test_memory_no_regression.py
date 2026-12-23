@@ -481,13 +481,13 @@ def test_skill_search_reads_project_bodies_only_under_the_body_cap(rig, tmp_path
     assert skills.load_skill("huge", project) is None
 
     reads: list[tuple[str, int | None]] = []
-    real_load = skills.load_skill
+    real_read = skills._read_selected_skill
 
-    def spy(key, project_dir=None, *args, **kwargs):
-        reads.append((key, kwargs.get("max_bytes")))
-        return real_load(key, project_dir, *args, **kwargs)
+    def spy(entry, max_bytes, *args, **kwargs):
+        reads.append((entry.key, max_bytes))
+        return real_read(entry, max_bytes, *args, **kwargs)
 
-    monkeypatch.setattr(skills, "load_skill", spy)
+    monkeypatch.setattr(skills, "_read_selected_skill", spy)
     names = {m["name"] for m in skills.search_skills("quartzmill", project_dir=project)}
     context, _ = builder.build_message("quartzmill", True, project=str(project))
 

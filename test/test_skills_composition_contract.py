@@ -119,7 +119,7 @@ _LOADER_MEMBERS = {
         _pending_scripts_verdict _pending_scripts_verdict_at _project_catalog_rows
         _prune_versions _rank_key
         _read_candidate_pinned _read_enumerated_skill_bytes _read_exact_key
-        _read_global_skill_text
+        _read_global_skill_text _read_selected_skill
         _read_pending_meta _readable_frontmatter _recency_boost _record_use _redact_deep
         _redact_file_in_place
         _redact_validation_report _refresh_edition_paths _request_catalog_refresh
@@ -211,6 +211,7 @@ _LOADER_SIGNATURES = {
     "_read_enumerated_skill_bytes": "(self, path: 'Path', within: 'str | None', *, max_bytes: 'int | None' = None, refusal_reasons: 'list[str] | None' = None, canonical_root: 'str | None' = None) -> 'bytes | None'",
     "_read_exact_key": "(self, key: 'str', *, only: 'list[str] | None', project_dir: 'str | Path | None', max_bytes: 'int') -> '_ExactRead'",
     "_read_global_skill_text": "(self, path: 'Path', max_bytes: 'int | None', *, canonical_root: 'str | None' = None, refusal_reasons: 'list[str] | None' = None, crlf_out: 'list[bool] | None' = None) -> 'str | None'",
+    "_read_selected_skill": "(self, entry: '_ScopedSkillEntry', max_bytes: 'int | None', *, refusal_reasons: 'list[str] | None' = None) -> 'str | None'",
     "_readable_frontmatter": "(self, path: 'Path', *, within: 'str | None', mtime: 'float | None' = None, canonical_root: 'str | None' = None) -> 'dict[str, str] | None'",
     "_read_pending_meta": "(self, slug: 'str', pdir: 'Path | None' = None, *, max_bytes: 'int | None' = None, refusal_reasons: 'list[str] | None' = None) -> 'dict'",
     "_recency_boost": "(self, path_str: 'str', fingerprint: 'str' = '') -> 'float'",
@@ -1176,7 +1177,7 @@ class TestSeamsReachTheRuntime:
         assert loader._resolve_path("renamed") == real
         assert loader.split_triggered(["renamed"]) == (["renamed"], [])
 
-    def test_a_class_level_body_read_patch_reaches_the_search_fallback(
+    def test_a_class_level_selected_body_patch_reaches_the_search_fallback(
         self, tmp_path, make_loader, monkeypatch
     ) -> None:
         _skill(tmp_path / "skills", "plain")
@@ -1185,8 +1186,8 @@ class TestSeamsReachTheRuntime:
         reads: list[str] = []
         monkeypatch.setattr(
             SkillsLoader,
-            "load_skill",
-            lambda self, name, *a, **kw: reads.append(name) or "zebra body",
+            "_read_selected_skill",
+            lambda self, entry, *a, **kw: reads.append(entry.key) or "zebra body",
         )
         assert [row["key"] for row in loader.search_skills("zebra")] == ["plain"]
         assert reads == ["plain"]

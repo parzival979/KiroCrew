@@ -69,9 +69,26 @@ def _turn(
 
     loader = MagicMock()
     loader.get_triggered_skills.return_value = list(matched)
+    # A mapped turn delivers the selected catalog rows, read through the
+    # selected-row reader; an unmapped turn hands its keys to split_triggered.
     loader.scoped_skills.side_effect = lambda *, project_dir=None, only=None: [
-        {"key": key} for key in only or ()
+        {
+            "key": key,
+            "name": key,
+            "description": "",
+            "path": str(tmp_path / "skills" / key / "SKILL.md"),
+            "confine_root": None,
+            "inject_on_trigger": True,
+        }
+        for key in only or ()
     ]
+    read_selected: list[str] = []
+
+    def fake_read_selected_skill(entry, _max_bytes, **_kwargs):
+        read_selected.append(entry.key)
+        return "body"
+
+    loader._read_selected_skill.side_effect = fake_read_selected_skill
     loader.split_triggered.side_effect = lambda triggered, _project: (list(triggered), [])
     loader.load_skill.return_value = "body"
     loader.strip_frontmatter.return_value = "body"
@@ -81,6 +98,9 @@ def _turn(
     builder.build_message("trigger", is_new_session=False, session_key="s1", agent=agent)
 
     assert loader.split_triggered.call_count <= 1
+    if read_selected:
+        assert not loader.split_triggered.called
+        return read_selected, looked_up
     if not loader.split_triggered.called:
         return [], looked_up
     return loader.split_triggered.call_args.args[0], looked_up

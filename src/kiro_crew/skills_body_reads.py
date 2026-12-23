@@ -22,7 +22,10 @@ import logging
 import re
 import time
 from pathlib import Path
-from typing import Any, Iterator, NamedTuple
+from typing import TYPE_CHECKING, Any, Iterator, NamedTuple
+
+if TYPE_CHECKING:
+    from kiro_crew.skills import _ScopedSkillEntry
 
 from kiro_crew import hooks as hooks_module
 from kiro_crew import skill_trust
@@ -752,6 +755,54 @@ def _read_global_skill_text(
     return text
 
 
+def _read_selected_skill(
+    self,
+    entry: _ScopedSkillEntry,
+    max_bytes: int | None,
+    *,
+    refusal_reasons: list[str] | None = None,
+) -> str | None:
+    """Read the selected catalog row's own path through its tier's fence."""
+    started = time.monotonic()
+    if entry.project_root is not None:
+        confined_max = (
+            PROJECT_SKILL_BODY_CAP if max_bytes is None else min(max_bytes, PROJECT_SKILL_BODY_CAP)
+        )
+        raw = self._read_enumerated_skill_bytes(
+            entry.path,
+            entry.project_root,
+            max_bytes=confined_max,
+            refusal_reasons=refusal_reasons,
+        )
+        content = None if raw is None else _decode_skill_text(raw, strict=False)
+        if content is not None and _html_skill_refused(
+            self._parse_frontmatter_text(content), entry.path
+        ):
+            content = None
+    else:
+        canonical_root = entry.mapping_root
+        if canonical_root is None:
+            target = validate_file_path(str(entry.path))
+            if target is not None:
+                admitted = [
+                    root for root in self._snapshot_admitted_roots() if _within_any(target, (root,))
+                ]
+                canonical_root = max(admitted, key=len) if admitted else None
+        if canonical_root is None:
+            if refusal_reasons is not None:
+                refusal_reasons.append("reader_refused")
+            content = None
+        else:
+            content = self._read_global_skill_text(
+                entry.path,
+                max_bytes,
+                canonical_root=canonical_root,
+                refusal_reasons=refusal_reasons,
+            )
+    self._emit_lazy_load_metric(started, hit=content is not None, skill=entry.key)
+    return content
+
+
 #: ``False`` while a body is read for something other than a load: ``skill_search``
 #: reads bodies only to match its query terms, and delivers none of them.
 _READ_IS_LOAD: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -886,15 +937,8 @@ def _read_exact_key(
         content = self._exact_read_while_building(
             key, only, project_dir, max_bytes, refusal_reasons=reasons
         )
-    elif entry.mapping_root is not None:
-        content = self._read_global_skill_text(
-            entry.path,
-            max_bytes,
-            canonical_root=entry.mapping_root,
-            refusal_reasons=reasons,
-        )
     else:
-        content = self.load_skill(key, project_dir, max_bytes=max_bytes, refusal_reasons=reasons)
+        content = self._read_selected_skill(entry, max_bytes, refusal_reasons=reasons)
     if content is None:
         if "size_cap" in reasons:
             refusal = SKILL_READ_OVER_CAPACITY
