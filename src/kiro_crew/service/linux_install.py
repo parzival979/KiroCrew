@@ -4,8 +4,9 @@ Writes the unit and the operator-editable overrides file as root, refuses a host
 that systemd did not boot, one where SELinux proves the system unit cannot start
 (:func:`selinux_refusal`, whose remedy embeds a rendered user unit) and one whose
 account already has our unit enabled or running in its own manager
-(:func:`user_unit_refusal`, which prints the cleanup and disables nothing), enables
-and starts the service (:func:`install`), turns linger on for the unit's account
+(:func:`user_unit_refusal`, which prints the cleanup and disables nothing) and one
+whose data home a gateway started by hand already serves
+(:mod:`kiro_crew.service.running_gateway`), enables and starts the service (:func:`install`), turns linger on for the unit's account
 (:func:`enable_service_account_linger`), and installs or removes the userns
 AppArmor profiles for the service and for a directly launched app. Imports
 :mod:`kiro_crew.service.linux_unit` and :mod:`kiro_crew.service.linux_systemctl`.
@@ -21,16 +22,23 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import subprocess
 import tempfile
 from pathlib import Path
 
 from kiro_crew.platform_compat import trusted_system_bin
-from kiro_crew.service import apparmor, selinux
-from kiro_crew.service.common import SERVICE_NAME, kirocrew_bin, service_attach_path
+from kiro_crew.service import apparmor, running_gateway, selinux
+from kiro_crew.service.common import (
+    SERVICE_NAME,
+    _names_defined_in_env_file,
+    kirocrew_bin,
+    service_attach_path,
+)
 from kiro_crew.service.linux_systemctl import (
     ServiceInstallError,
+    _loaded_property,
     _privilege_prefix,
     _require_privilege,
     _sudo_run,
@@ -321,6 +329,34 @@ def user_unit_refusal(state: _UnitState) -> str:
     )
 
 
+def _running_gateway_refusal(user: str) -> str | None:
+    """Refusal text when a gateway outside the system unit holds the lock of the
+    data home the unit would use (:func:`running_gateway.refusal`), else ``None``.
+
+    An overrides file that names its own ``KIROCREW_HOME`` wins over the unit's, and
+    a drop-in can change the environment, account or command. The home is then not
+    known to be the one checked here, so nothing is refused.
+    """
+    try:
+        if "KIROCREW_HOME" in _names_defined_in_env_file(ENV_FILE_PATH):
+            return None
+    except UnicodeDecodeError:  # a UTF-16 file, which systemd cannot read either
+        pass
+    # On disk too: systemd loads no drop-in for a unit that is not installed yet.
+    drop_ins = [str(p) for p in Path(f"{UNIT_PATH}.d").glob("*.conf")]
+    drop_ins += (_loaded_property("DropInPaths", user=False) or "").split()
+    for drop_in in drop_ins:
+        try:
+            text = Path(drop_in).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = "User"  # unreadable: it may set any of these
+        if re.search(r"^\s*(\w*Environment|User|ExecStart)", text, re.MULTILINE):
+            return None
+    return running_gateway.refusal(
+        _home_for_user(user), running_gateway.in_system_unit, account=user
+    )
+
+
 def selinux_start_failure_hint() -> str:
     """SELinux context to append when the unit was written but would not start.
 
@@ -438,6 +474,10 @@ def install(*, headless: bool = False) -> apparmor.ProfileOutcome:
     user_state = _unit_state(user=True)
     if user_state.starts_gateway:
         raise ServiceInstallError(user_unit_refusal(user_state))
+
+    refusal = _running_gateway_refusal(user)
+    if refusal is not None:
+        raise ServiceInstallError(refusal)
 
     needs_profile, profile_reason = apparmor.should_install()
 
