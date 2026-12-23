@@ -11,22 +11,32 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from kiro_crew.llm_helpers import _extract_json_of_type, parse_llm_json
+from kiro_crew.llm_helpers import _extract_json_of_type, parse_llm_json, read_llm_flag
 
 
 def _is_answer(value: Any) -> bool:
     """An object shaped like the answer the review prompt asks for."""
     if not isinstance(value, dict):
         return False
-    return isinstance(value.get("ok"), bool) and set(value) <= {"ok", "issue"}
+    return read_llm_flag(value.get("ok")) is not None and set(value) <= {"ok", "issue"}
 
 
 def _is_rejection(value: Any) -> bool:
     """A rejection that names its issue, whatever else it carries.
 
-    A falsy ``ok`` counts, as it does where ``self_review`` reads the verdict.
+    The text ``false`` and any falsy ``ok`` count, as they do where ``self_review``
+    reads the verdict.
     """
-    return isinstance(value, dict) and "issue" in value and "ok" in value and not value["ok"]
+    if not isinstance(value, dict) or "issue" not in value or "ok" not in value:
+        return False
+    return not value["ok"] or read_llm_flag(value["ok"]) is False
+
+
+def _is_unreadable(value: Any) -> bool:
+    """An object with an issue whose ``ok`` says neither pass nor rejection."""
+    if not isinstance(value, dict) or "issue" not in value or not value.get("ok"):
+        return False
+    return read_llm_flag(value["ok"]) is None
 
 
 def _first_of(wanted: Callable[[Any], bool]) -> Callable[[Any], bool]:
@@ -42,16 +52,25 @@ def _first_of(wanted: Callable[[Any], bool]) -> Callable[[Any], bool]:
     return first
 
 
+def _find(text: str, wanted: Callable[[Any], bool]) -> dict | None:
+    """The first object in *text* that *wanted* holds for."""
+    found = _extract_json_of_type(text, dict, _first_of(wanted))
+    return found if isinstance(found, dict) and wanted(found) else None
+
+
 def read_review_verdict(text: str) -> dict | None:
     """The verdict in a self-review reply, not a JSON value the reply quotes.
 
     The first rejection that names its issue wins wherever it stands, so no quote
-    before or after it passes a step the reviewer rejected. With none, the first
-    object in the answer's own shape decides. A reply with neither reads as
-    ``parse_llm_json`` reads it, and so does a pure-JSON reply.
+    before or after it passes or hides a step the reviewer rejected. With none, the
+    first object in the answer's own shape decides, but an approval gives way to an
+    object with an issue whose ``ok`` cannot be read: the approval may be the quote.
+    A reply with none of these reads as ``parse_llm_json`` reads it, and so does a
+    pure-JSON reply.
     """
-    for wanted in (_is_rejection, _is_answer):
-        found = _extract_json_of_type(text, dict, _first_of(wanted))
-        if wanted(found):
-            return found  # type: ignore[return-value]
-    return parse_llm_json(text)
+    if rejection := _find(text, _is_rejection):
+        return rejection
+    answer = _find(text, _is_answer)
+    if answer and read_llm_flag(answer["ok"]) is False:
+        return answer
+    return _find(text, _is_unreadable) or answer or parse_llm_json(text)

@@ -119,3 +119,87 @@ async def test_plain_verdicts_read_as_before(reply: str, expected: bool, tmp_pat
     ok, _task, _run = await _review(reply, tmp_path)
 
     assert ok is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["false", "False", " FALSE "])
+@pytest.mark.parametrize("tail", ["", ' The fixture stays {"ok": true}.'])
+async def test_ok_sent_as_the_text_false_rejects(text: str, tail: str, tmp_path: Path) -> None:
+    ok, task, run = await _review(f'{{"ok": "{text}", "issue": "{_ISSUE}"}}{tail}', tmp_path)
+
+    assert ok is False
+    assert task.error == f"Self-review: {_ISSUE}"
+    assert run.memory.blockers == [f"Task 1 review: {_ISSUE}"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '{"ok": "true"}',
+        '{"ok": "True", "issue": ""}',
+        # The answer is found past a quoted object, as a boolean ok is.
+        'The API answers {"ok": false, "error": "db"} here. {"ok": "true"}',
+    ],
+)
+async def test_ok_sent_as_the_text_true_approves(reply: str, tmp_path: Path) -> None:
+    ok, task, _run = await _review(reply, tmp_path)
+
+    assert ok is True, task.error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ['"maybe"', '"no"', "1", '["true"]'])
+@pytest.mark.parametrize("tail", ["", ' The fixture stays {"ok": true}.'])
+async def test_an_unreadable_ok_fails_as_unverified(value: str, tail: str, tmp_path: Path) -> None:
+    reply = f'{{"ok": {value}, "issue": "{_ISSUE}"}}{tail}'
+    ok, task, run = await _review(reply, tmp_path)
+
+    assert ok is False
+    # This prefix is what keeps the step from being reverted and re-run.
+    assert task.error.startswith(task_executor._REVIEW_UNVERIFIED)
+    assert _ISSUE in task.error
+    assert run.memory.blockers == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_ok_with_no_issue_fails(tmp_path: Path) -> None:
+    ok, task, _run = await _review('{"ok": "maybe"}', tmp_path)
+
+    assert ok is False
+    assert task.error.startswith(task_executor._REVIEW_UNVERIFIED)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fixture", ['{"id": 17, "ok": 1, "issue": null}', '{"ok": "yes", "issue": 4}']
+)
+@pytest.mark.parametrize(
+    ("verdict", "issue"),
+    [
+        (_REJECTION, _ISSUE),
+        (f'{{"ok": "false", "issue": "{_ISSUE}"}}', _ISSUE),
+        (f'{{"ok": null, "issue": "{_ISSUE}"}}', _ISSUE),
+        ('{"ok": false}', "Review found issues"),
+    ],
+)
+async def test_a_quoted_unreadable_ok_does_not_hide_the_rejection(
+    fixture: str, verdict: str, issue: str, tmp_path: Path
+) -> None:
+    for reply in (f"The fixture is {fixture}. {verdict}", f"{verdict} The fixture is {fixture}."):
+        ok, task, run = await _review(reply, tmp_path)
+
+        assert ok is False
+        assert task.error == f"Self-review: {issue}"
+        assert run.memory.blockers == [f"Task 1 review: {issue}"]
+
+
+@pytest.mark.asyncio
+async def test_an_approval_before_an_unreadable_ok_does_not_pass(tmp_path: Path) -> None:
+    reply = f'The handler returns {{"ok": true}}. {{"ok": "maybe", "issue": "{_ISSUE}"}}'
+    ok, task, _run = await _review(reply, tmp_path)
+
+    assert ok is False
+    assert task.error == (
+        f"{task_executor._REVIEW_UNVERIFIED}: the review's ok is neither true nor false: {_ISSUE}"
+    )
