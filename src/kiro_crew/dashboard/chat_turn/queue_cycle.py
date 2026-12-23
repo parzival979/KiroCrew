@@ -108,9 +108,15 @@ async def _run_pending_synthesis(state: DashboardState, slot: _ChatSlot) -> None
 
     try:
         from kiro_crew import crew_pause
+        from kiro_crew.dashboard import engine_restart_hold
 
-        # A Pause all that landed after the caller's verdict holds it too, armed.
-        if not slot._pending_synthesis or crew_pause.holds_slot(slot):
+        # A Pause all that landed after the caller's verdict holds it too, armed, and
+        # so does a restart of the chat's engine session.
+        if (
+            not slot._pending_synthesis
+            or crew_pause.holds_slot(slot)
+            or engine_restart_hold.holds(slot)
+        ):
             await _finish_queue_cycle(state, slot)
             return
         from kiro_crew.dashboard import stop_report_hold
@@ -129,8 +135,13 @@ async def _run_pending_synthesis(state: DashboardState, slot: _ChatSlot) -> None
             # batch: no second read.
             if await _start_next_queued_turn(state, slot, end_batch=True):
                 return
-            # That drain awaited: a Pause all or a Stop published meanwhile holds this too.
-            if crew_pause.holds_slot(slot) or stop_report_hold.holds(slot):
+            # That drain awaited: a Pause all, a Stop or an engine restart published
+            # meanwhile holds this too.
+            if (
+                crew_pause.holds_slot(slot)
+                or stop_report_hold.holds(slot)
+                or engine_restart_hold.holds(slot)
+            ):
                 await _finish_queue_cycle(state, slot)
                 return
         # The fire gate's verdict was taken by the caller (`_finish_queue_cycle`
@@ -244,11 +255,13 @@ def _arm_synthesis_recheck(state: DashboardState, slot: _ChatSlot) -> None:
 
     async def _recheck() -> None:
         slot._synthesis_recheck = None
-        from kiro_crew.dashboard import stop_report_hold
+        from kiro_crew.dashboard import engine_restart_hold, stop_report_hold
 
         def _still_wanted() -> bool:
             return bool(
                 slot._pending_synthesis
+                # An engine restart asks again once the new session is there.
+                and not engine_restart_hold.holds(slot)
                 # A person's Stop since the timer was armed holds it too.
                 and not stop_report_hold.holds(slot)
                 and not slot._synthesis_inflight
@@ -361,7 +374,7 @@ async def _finish_queue_cycle(
     a cycle of local commands and cancelled replays has no reply to title and
     no remote work to re-read."""
 
-    from kiro_crew.dashboard import stop_report_hold
+    from kiro_crew.dashboard import engine_restart_hold, stop_report_hold
 
     will_synthesize = False
     verdict = SYNTHESIS_HELD
@@ -388,6 +401,9 @@ async def _finish_queue_cycle(
             # Conductor mode "Pause all" holds this session: the synthesis stays
             # armed, and the turn end after Resume all (or its Continue) fires it.
             and not crew_pause.holds_slot(slot)
+            # Armed too while the chat's engine session is restarted: it would start
+            # ahead of the kept queue, and the restart would wait for its turn.
+            and not engine_restart_hold.holds(slot)
         )
         if verdict == SYNTHESIS_UNKNOWN:
             _arm_synthesis_recheck(state, slot)

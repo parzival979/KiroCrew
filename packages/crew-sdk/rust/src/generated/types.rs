@@ -1217,6 +1217,46 @@ pub struct BotRosterRow {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
 }
+#[doc = "What a Bot's running turn waits for. Open enum. approval and question wait for a person. workers: sub-agents of the turn run. timer: the turn set itself a wait that has not ended. rate_limit: the model provider limits requests and the turn is tried again. retry: the turn is tried again for another reason. engine: the engine has sent nothing yet, or has gone quiet. none: none of these. Known values: none, approval, question, workers, timer, rate_limit, retry, engine. Open set: a later server may send others."]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+#[serde(transparent)]
+pub struct BotWaitingFor(pub ::std::string::String);
+impl ::std::ops::Deref for BotWaitingFor {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl ::std::convert::From<BotWaitingFor> for ::std::string::String {
+    fn from(value: BotWaitingFor) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for BotWaitingFor {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+impl ::std::fmt::Display for BotWaitingFor {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl ::std::str::FromStr for BotWaitingFor {
+    type Err = ::std::convert::Infallible;
+    fn from_str(value: &str) -> ::std::result::Result<Self, Self::Err> {
+        Ok(Self(value.to_string()))
+    }
+}
 #[doc = "`BotWake`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq,)]
 pub struct BotWake {
@@ -1428,6 +1468,20 @@ pub struct CapabilitiesFeatures {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub background: ::std::option::Option<bool>,
+    #[doc = "Amendment, 2026-12-23, proposed: whether GET /v1/crew/owner/bots/{slug}/health is served and bot.health.changed is sent. False to an app credential."]
+    #[serde(
+        default,
+        deserialize_with = "::json_serde::deserialize_some",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub bot_health: ::std::option::Option<bool>,
+    #[doc = "Amendment, 2026-12-23, proposed: whether POST /v1/crew/owner/bots/{slug}/restart is served. False to an app credential."]
+    #[serde(
+        default,
+        deserialize_with = "::json_serde::deserialize_some",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub bot_restart: ::std::option::Option<bool>,
     #[doc = "Whether POST /v1/crew/chats, for the machine owner, can be used. It is false while Shared Crew is on, to an app credential, and to a caller the gateway cannot tell is the machine owner, whose create is 403 owner_only (amendment, 2026-12-23, proposed)."]
     #[serde(
         default,
@@ -3808,7 +3862,7 @@ pub struct Event {
     pub response: ::std::option::Option<::std::string::String>,
     #[doc = "Strictly increasing within this stream. A conversation stream has one numbering per conversation; the instance stream is numbered separately for each grant, so an app cannot read activity elsewhere from the numbers. Gaps can still occur within one stream, and a client must not treat a gap as a loss."]
     pub seq: i64,
-    #[doc = "Open enum. Known values: conversation.created, conversation.deleted, conversation.updated, turn.started, message.created, tool.called, tool.completed, plan.updated, approval.requested, approval.decided, turn.completed, grant.revoked, notice, bot.reply, bot.turn.completed, chat.turn.completed, chat.created, chat.updated, chat.closed, chat.turn.started, response.completed, response.failed, response.incomplete, response.cancelled. Open set: a later server may send others."]
+    #[doc = "Open enum. Known values: conversation.created, conversation.deleted, conversation.updated, turn.started, message.created, tool.called, tool.completed, plan.updated, approval.requested, approval.decided, turn.completed, grant.revoked, notice, bot.reply, bot.turn.completed, bot.health.changed, chat.turn.completed, chat.created, chat.updated, chat.closed, chat.turn.started, response.completed, response.failed, response.incomplete, response.cancelled. Open set: a later server may send others."]
     #[serde(rename = "type")]
     pub type_: ::std::string::String,
     /// Fields the spec does not list, as the server sent them.
@@ -8518,6 +8572,99 @@ pub struct OwnerBotGoals {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
 }
+#[doc = "`OwnerBotHealth`"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+pub struct OwnerBotHealth {
+    #[doc = "The Bot's name."]
+    pub bot: ::std::string::String,
+    #[doc = "The engine session of the Bot's chat. stopped: its process has ended. not_started: none is held, so the next message starts one. Known values: running, stopped, starting, not_started. Open set: a later server may send others."]
+    pub engine: ::std::string::String,
+    pub object: OwnerBotHealthObject,
+    #[doc = "Messages that wait for the running turn to end."]
+    pub queued: i64,
+    #[doc = "How long a turn may go without progress before stalled is true."]
+    pub stall_after_seconds: i64,
+    #[doc = "Known values: idle, running. Open set: a later server may send others."]
+    pub status: ::std::string::String,
+    #[doc = "null when no turn runs."]
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub turn: ::std::option::Option<OwnerBotHealthTurn>,
+    /// Fields the spec does not list, as the server sent them.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+}
+#[doc = "`OwnerBotHealthObject`"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+pub enum OwnerBotHealthObject {
+    #[serde(rename = "bot.health")]
+    BotHealth,
+}
+impl ::std::convert::TryFrom<&str> for OwnerBotHealthObject {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for OwnerBotHealthObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::fmt::Display for OwnerBotHealthObject {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::BotHealth => f.write_str("bot.health"),
+        }
+    }
+}
+impl ::std::str::FromStr for OwnerBotHealthObject {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "bot.health" => Ok(Self::BotHealth),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+#[doc = "null when no turn runs."]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+pub struct OwnerBotHealthTurn {
+    pub last_activity_at: Timestamp,
+    pub stalled: bool,
+    pub started_at: Timestamp,
+    pub waiting_for: BotWaitingFor,
+    /// Fields the spec does not list, as the server sent them.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+}
 #[doc = "The POST /api/agents fields a register may set. The path names the Bot, a new Bot gets its own memory, and a picture is staged after the Bot exists."]
 #[derive(
     :: serde :: Deserialize,
@@ -8639,6 +8786,75 @@ pub struct OwnerBotRemoved {
     /// Fields the spec does not list, as the server sent them.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+}
+#[doc = "`OwnerBotRestart`"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+pub struct OwnerBotRestart {
+    #[doc = "The Bot's name."]
+    pub bot: ::std::string::String,
+    #[doc = "The new engine session. not_started: none starts before the next message, which starts it. Known values: running, starting, not_started. Open set: a later server may send others."]
+    pub engine: ::std::string::String,
+    pub object: OwnerBotRestartObject,
+    #[doc = "Messages still waiting when the answer was written."]
+    pub queued: i64,
+    #[doc = "Whether a turn was running and is stopped."]
+    pub stopped_turn: bool,
+    /// Fields the spec does not list, as the server sent them.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+}
+#[doc = "`OwnerBotRestartObject`"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+)]
+pub enum OwnerBotRestartObject {
+    #[serde(rename = "bot.restart")]
+    BotRestart,
+}
+impl ::std::convert::TryFrom<&str> for OwnerBotRestartObject {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for OwnerBotRestartObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::fmt::Display for OwnerBotRestartObject {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::BotRestart => f.write_str("bot.restart"),
+        }
+    }
+}
+impl ::std::str::FromStr for OwnerBotRestartObject {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "bot.restart" => Ok(Self::BotRestart),
+            _ => Err("invalid value".into()),
+        }
+    }
 }
 #[doc = "One change card, as the dashboard reads it. A card that is running a step also has step_running; one whose run stopped part way has resume or undo_resume. A capabilities card applied with a server this gateway cannot serve until it restarts has gateway_restart_required."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, Eq, PartialEq)]

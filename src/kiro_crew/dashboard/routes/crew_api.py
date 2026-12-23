@@ -7,6 +7,8 @@ registered for the clients that still call it. So do the artifact library, an ar
 version list and its comments, for the machine owner alone (``crew_api_owner_artifacts``),
 a Bot's goals and their writes (``crew_api_owner_goals``), the list of change cards
 (``crew_api_owner_cards``), and one Bot's configuration (``crew_api_owner_bot_config``).
+One Bot's health and its restart have no twin (``crew_api_owner_bot_health``,
+``crew_api_owner_bot_restart``).
 The grant-request and grant routes have
 no twin: they are the owner's side of local authorization (``crew_api_grant_requests``). Nor
 have the approval routes: they name a tool approval by an ``apr_`` id the dashboard's
@@ -139,7 +141,9 @@ from kiro_crew.dashboard.crew_api_owner_bot_config import (
     read_route,
     update_route,
 )
+from kiro_crew.dashboard.crew_api_owner_bot_health import health_route
 from kiro_crew.dashboard.crew_api_owner_bot_register import register_route
+from kiro_crew.dashboard.crew_api_owner_bot_restart import restart_route
 from kiro_crew.dashboard.crew_api_owner_cards import (
     DECIDE_OPERATION,
     api_owner_card_decision,
@@ -253,6 +257,10 @@ def register(app: web.Application) -> None:
         "/v1/crew/owner/bots/{slug}/avatar",
         avatar_route(handlers.api_kirocrew_agent_avatar_upload),
     )
+    # Whether the Bot's own chat moves, and a new engine session for it, for the machine
+    # owner alone (crew_api_owner_bot_health, crew_api_owner_bot_restart).
+    app.router.add_get("/v1/crew/owner/bots/{slug}/health", health_route())
+    app.router.add_post("/v1/crew/owner/bots/{slug}/restart", restart_route())
     # Twins of the Goals tab's /api/members/{slug}/goals routes, for the machine owner
     # alone (crew_api_owner_goals).
     app.router.add_get(

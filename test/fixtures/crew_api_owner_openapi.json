@@ -661,6 +661,162 @@
         }
       }
     },
+    "/v1/crew/owner/bots/{slug}/health": {
+      "get": {
+        "operationId": "get_v1_crew_owner_bots_slug_health",
+        "summary": "Whether a Bot's own chat is moving",
+        "x-crew-tier": "owner",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CrewApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state of the chat",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "Crew-API-Version": {
+                "$ref": "#/components/headers/Crew-API-Version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerBotHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/crew/owner/bots/{slug}/restart": {
+      "post": {
+        "operationId": "post_v1_crew_owner_bots_slug_restart",
+        "summary": "Stop a Bot's running turn and give it a new engine session",
+        "x-crew-tier": "owner",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CrewApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restarted",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "Crew-API-Version": {
+                "$ref": "#/components/headers/Crew-API-Version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerBotRestart"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Stopped; the new session is still starting",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "Crew-API-Version": {
+                "$ref": "#/components/headers/Crew-API-Version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerBotRestart"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/crew/owner/bots/{slug}/goals": {
       "get": {
         "operationId": "get_v1_crew_owner_bots_slug_goals",
@@ -1395,6 +1551,123 @@
         "type": "object",
         "required": ["ok", "staged"],
         "properties": {"ok": {"type": "boolean"}, "staged": {"type": "boolean"}, "token": {"type": "string"}}
+      },
+      "OwnerBotHealth": {
+        "type": "object",
+        "required": [
+          "object",
+          "bot",
+          "status",
+          "engine",
+          "queued",
+          "stall_after_seconds",
+          "turn"
+        ],
+        "properties": {
+          "object": {
+            "const": "bot.health"
+          },
+          "bot": {
+            "type": "string",
+            "description": "The Bot's name."
+          },
+          "status": {
+            "enum": [
+              "idle",
+              "running"
+            ]
+          },
+          "engine": {
+            "enum": [
+              "running",
+              "stopped",
+              "starting",
+              "not_started"
+            ],
+            "description": "The engine session of the Bot's chat. stopped: its process has ended. not_started: none is held, so the next message starts one."
+          },
+          "queued": {
+            "type": "integer",
+            "description": "Messages that wait for the running turn to end."
+          },
+          "stall_after_seconds": {
+            "type": "integer",
+            "description": "How long a turn may go without progress before stalled is true."
+          },
+          "turn": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "null when no turn runs.",
+            "required": [
+              "started_at",
+              "last_activity_at",
+              "waiting_for",
+              "stalled"
+            ],
+            "properties": {
+              "started_at": {
+                "type": "integer"
+              },
+              "last_activity_at": {
+                "type": "integer"
+              },
+              "waiting_for": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "approval",
+                  "question",
+                  "workers",
+                  "timer",
+                  "rate_limit",
+                  "retry",
+                  "engine"
+                ],
+                "description": "What a Bot's running turn waits for. Open enum. approval and question wait for a person. workers: sub-agents of the turn run. timer: the turn set itself a wait that has not ended. rate_limit: the model provider limits requests and the turn is tried again. retry: the turn is tried again for another reason. engine: the engine has sent nothing yet, or has gone quiet. none: none of these."
+              },
+              "stalled": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "OwnerBotRestart": {
+        "type": "object",
+        "required": [
+          "object",
+          "bot",
+          "engine",
+          "stopped_turn",
+          "queued"
+        ],
+        "properties": {
+          "object": {
+            "const": "bot.restart"
+          },
+          "bot": {
+            "type": "string",
+            "description": "The Bot's name."
+          },
+          "engine": {
+            "enum": [
+              "running",
+              "starting",
+              "not_started"
+            ],
+            "description": "The new engine session. not_started: none starts before the next message, which starts it."
+          },
+          "stopped_turn": {
+            "type": "boolean",
+            "description": "Whether a turn was running and is stopped."
+          },
+          "queued": {
+            "type": "integer",
+            "description": "Messages still waiting when the answer was written."
+          }
+        }
       },
       "OwnerBotGoals": {
         "type": "object",

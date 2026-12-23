@@ -509,6 +509,159 @@ paths:
         other write with a plain-text 403 before it reads the credential.
         Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only, before anything is
         stored.'
+  /v1/crew/owner/bots/{slug}/health:
+    get:
+      operationId: get_v1_crew_owner_bots_slug_health
+      summary: Whether a Bot's own chat is moving (Owner view)
+      tags:
+      - bots
+      security:
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: slug
+        in: path
+        required: true
+        description: The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+        schema:
+          type: string
+      - name: member
+        in: query
+        required: false
+        description: The Bot's exact name, the name field of the same row. Needed only when several Bots share the
+          slug (slugs are lossy).
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The state of the Bot's own chat
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerBotHealth'
+        '401':
+          $ref: ./components.yaml#/components/responses/OwnerUnauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/OwnerForbidden
+        '404':
+          $ref: ./components.yaml#/components/responses/NotFoundNoQuota
+        '409':
+          $ref: ./components.yaml#/components/responses/ConflictNoQuota
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalErrorNoQuota
+        '503':
+          $ref: ./components.yaml#/components/responses/OwnerUnavailable
+      x-crew-tier: owner
+      x-crew-scope: bots:manage
+      x-crew-phase: 1b
+      x-crew-status: available
+      x-crew-available-to: owner
+      x-crew-reuses:
+      - src/kiro_crew/dashboard/crew_api_owner_bot_health.py (health_route)
+      x-crew-coverage: done
+      x-crew-stability: experimental
+      description: 'Proposed amendment, 2026-12-23. The state of the Bot''s own chat, of its engine and, while a turn
+        runs, when that turn started, when something last happened in it and what it waits for. stalled is the
+        verdict of the dashboard''s session health: no progress for stall_after_seconds. A turn that waits for a
+        person is never stalled. A turn cut by the end of the gateway process does not read as running after the
+        gateway starts again. Nothing is started or changed by this read. The host owner''s credential is required;
+        authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers
+        receive 403 owner_only.'
+  /v1/crew/owner/bots/{slug}/restart:
+    post:
+      operationId: post_v1_crew_owner_bots_slug_restart
+      summary: Stop a Bot's running turn and give it a new engine session (Owner view)
+      tags:
+      - bots
+      security:
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: slug
+        in: path
+        required: true
+        description: The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+        schema:
+          type: string
+      - name: member
+        in: query
+        required: false
+        description: The Bot's exact name, the name field of the same row. Needed only when several Bots share the
+          slug (slugs are lossy).
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Restarted
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerBotRestart'
+        '202':
+          description: The turn is stopped and the new engine session is still starting
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerBotRestart'
+        '401':
+          $ref: ./components.yaml#/components/responses/OwnerUnauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/OwnerForbidden
+        '404':
+          $ref: ./components.yaml#/components/responses/NotFoundNoQuota
+        '409':
+          $ref: ./components.yaml#/components/responses/ConflictNoQuota
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalErrorNoQuota
+        '503':
+          $ref: ./components.yaml#/components/responses/OwnerUnavailable
+      x-crew-tier: owner
+      x-crew-scope: bots:manage
+      x-crew-phase: 1b
+      x-crew-status: available
+      x-crew-available-to: owner
+      x-crew-reuses:
+      - src/kiro_crew/dashboard/crew_api_owner_bot_restart.py (restart_route)
+      x-crew-coverage: done
+      x-crew-stability: experimental
+      description: 'Proposed amendment, 2026-12-23. Stops the turn that runs in the Bot''s own chat, ends that chat''s
+        engine session and starts another one. The transcript, the memory, the queued messages and the Bot''s workers
+        stay. The body is not read. The stopped turn ends as cancelled and its stream sends its terminal event. Its message
+        is not sent again, and a retry the gateway had queued for it is dropped: read the transcript, and send a new
+        message if the work was not done. Messages that were queued, and one that arrives during the restart, run
+        once the new engine session is there, in order. A second call while a restart runs
+        waits for that restart and gets the same answer. Only what the Bot''s chat owns ends. When its engine process
+        is shared, the other chats keep the process and the Bot gets another one; a tool call the Bot had already
+        sent from a shared process is not taken back. A command the engine itself had left running in the background
+        ends with the engine. 200 is answered only when the new engine session is live (engine running) or when none starts
+        before the next message (engine not_started), as for a chat whose engine session had already ended. 409 chat_busy, with nothing stopped: the chat is
+        being compacted or closed. 409 workers_running, with nothing stopped: sub-agents run inside the same engine
+        session; their ids are in the message. 409 bot_has_no_chat: another Bot with the
+        same slug holds the chat. 503
+        engine_start_failed: the turn is stopped and the new engine did not start; the next message tries again. 503
+        restart_incomplete: the turn did not end in time; read the health and call again. A gateway that stops during
+        the call ends the connection; after it starts again the turn does not read as running. The host owner''s
+        credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and
+        loopback internal callers receive 403 owner_only, before anything is stopped. A write must come over loopback
+        or carry an allowed Origin or Referer: the gateway''s cross-site check refuses any other write with a
+        plain-text 403 before it reads the credential.'
   /v1/crew/owner/bots/{slug}/goals:
     get:
       operationId: get_v1_crew_owner_bots_slug_goals
@@ -3939,6 +4092,86 @@ components:
           type: boolean
         token:
           type: string
+    OwnerBotHealth:
+      type: object
+      required:
+      - object
+      - bot
+      - status
+      - engine
+      - queued
+      - stall_after_seconds
+      - turn
+      properties:
+        object:
+          const: bot.health
+        bot:
+          type: string
+          description: The Bot's name.
+        status:
+          enum:
+          - idle
+          - running
+        engine:
+          enum:
+          - running
+          - stopped
+          - starting
+          - not_started
+          description: 'The engine session of the Bot''s chat. stopped: its process has ended. not_started: none
+            is held, so the next message starts one.'
+        queued:
+          type: integer
+          description: Messages that wait for the running turn to end.
+        stall_after_seconds:
+          type: integer
+          description: How long a turn may go without progress before stalled is true.
+        turn:
+          type:
+          - object
+          - 'null'
+          description: null when no turn runs.
+          required:
+          - started_at
+          - last_activity_at
+          - waiting_for
+          - stalled
+          properties:
+            started_at:
+              $ref: ./components.yaml#/components/schemas/Timestamp
+            last_activity_at:
+              $ref: ./components.yaml#/components/schemas/Timestamp
+            waiting_for:
+              $ref: ./components.yaml#/components/schemas/BotWaitingFor
+            stalled:
+              type: boolean
+    OwnerBotRestart:
+      type: object
+      required:
+      - object
+      - bot
+      - engine
+      - stopped_turn
+      - queued
+      properties:
+        object:
+          const: bot.restart
+        bot:
+          type: string
+          description: The Bot's name.
+        engine:
+          enum:
+          - running
+          - starting
+          - not_started
+          description: 'The new engine session. not_started: none starts before the next message, which
+            starts it.'
+        stopped_turn:
+          type: boolean
+          description: Whether a turn was running and is stopped.
+        queued:
+          type: integer
+          description: Messages still waiting when the answer was written.
     OwnerBotGoals:
       type: object
       required:

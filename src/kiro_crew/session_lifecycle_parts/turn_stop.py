@@ -347,6 +347,7 @@ async def stop_turn(
     on_soft: Callable[[], Awaitable[None]] | None = None,
     on_hard: Callable[[], Awaitable[None]] | None = None,
     ack_budget: float | None = None,
+    spare_cotenants: bool = False,
 ) -> StopOutcome:
     """Cooperatively stop a turn, escalating to reset and eager respawn.
 
@@ -360,6 +361,10 @@ async def stop_turn(
     whole-queue clear, before the cancel, so the cancelled turn's end-of-turn
     drain cannot start a message this Stop was aimed at. Ignored with
     *preserve_queue*, which clears nothing.
+
+    *spare_cotenants* keeps the other chats of a shared engine process out of a
+    hard stop (:func:`_leave_shared_process`): no abort push, which names the
+    process, and no new chat joins that process, so the successor founds its own.
     """
     owner = self._owner
     logger = self._deps.logger
@@ -438,7 +443,8 @@ async def stop_turn(
             self.state.respawns.setdefault(ck, set()).add(marker)
         try:
             # Abort pooled gateway work before killing the owning provider.
-            await owner._send_abort_for_session(key, session)
+            if not (spare_cotenants and _leave_shared_process(session)):
+                await owner._send_abort_for_session(key, session)
             if preserve_queue and owner._sessions.get(key) is session:
                 # ``reset`` pops the session and unlinks whatever its queue still
                 # holds. A caller that asked to keep the queue has usually detached
@@ -479,6 +485,34 @@ async def stop_turn(
         except Exception:
             logger.warning("on_hard hook failed for %s", key, exc_info=True)
     return "hard"
+
+
+def _leave_shared_process(session: Any) -> bool:
+    """Close *session*'s engine process to new chats; whether other chats still hold it.
+
+    Closed first and counted after, with no await between, so no chat joins in the gap.
+    A process this session holds alone ends with it, and closing it changes nothing.
+    """
+    from kiro_crew.runtime_ownership import RUNTIME_OWNERSHIP
+
+    pid = getattr(getattr(session.provider, "client", None), "_pid", None)
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    RUNTIME_OWNERSHIP.close_to_joins(pid)
+    return RUNTIME_OWNERSHIP.leases_on_pid(pid) > 1
+
+
+def start_in_flight(self: SessionLifecycleService, key: str) -> bool:
+    """Whether a successor or any other start is under way for *key*."""
+    key = self._owner._fold_key(key)
+    return bool(self.state.respawns.get(canonical_key(key))) or (
+        self._owner._has_allocation_reservation(key)
+    )
+
+
+def shared_child_ids(self: SessionLifecycleService, key: str) -> tuple[str, ...]:
+    """The ids of *key*'s live sub-agents that end with its engine session."""
+    return tuple(str(info.id) for info in self._select_shared_children(self._owner._fold_key(key)))
 
 
 def _select_shared_children(self: SessionLifecycleService, key: str) -> tuple[Any, ...]:

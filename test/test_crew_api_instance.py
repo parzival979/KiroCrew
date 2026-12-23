@@ -30,6 +30,14 @@ audit, clock, store = kit.audit, kit.clock, kit.store
 
 OWNER = "U_OWNER"
 PATH = "/v1/crew/capabilities"
+OWNER_SERVED = {
+    "background",
+    "chat_create",
+    "file_uploads",
+    "tool_call_details",
+    "bot_health",
+    "bot_restart",
+}
 _SPEC = Path(__file__).resolve().parents[1] / "docs/request-for-change/assets/crew-api"
 
 
@@ -69,10 +77,7 @@ async def test_the_owner_gets_the_capabilities_this_gateway_serves(monkeypatch) 
     assert json.loads(resp.body) == {
         "api_version": {"current": "1.0"},
         # POST /v1/files is served; no turn takes a file yet, so input stays text.
-        "features": {
-            name: name in {"background", "chat_create", "file_uploads", "tool_call_details"}
-            for name in instance.FEATURES
-        },
+        "features": {name: name in OWNER_SERVED for name in instance.FEATURES},
         "agents": {"scout": agent, "writer": agent},
         "limits": {"max_input_bytes": responses._MAX_PROMPT_BYTES},
     }
@@ -94,9 +99,7 @@ async def test_the_answer_holds_only_what_the_contract_names(monkeypatch) -> Non
 def test_no_feature_is_reported_that_no_route_serves() -> None:
     # A feature joins SERVED_FEATURES in the change that serves it, and this pin
     # moves with it.
-    assert instance.SERVED_FEATURES == frozenset(
-        {"background", "chat_create", "file_uploads", "tool_call_details"}
-    )
+    assert instance.SERVED_FEATURES == OWNER_SERVED
     assert instance.SERVED_FEATURES <= set(instance.FEATURES)
 
 

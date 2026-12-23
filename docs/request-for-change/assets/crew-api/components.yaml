@@ -1205,6 +1205,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Model'
+    BotWaitingFor:
+      type: string
+      enum:
+      - none
+      - approval
+      - question
+      - workers
+      - timer
+      - rate_limit
+      - retry
+      - engine
+      description: 'What a Bot''s running turn waits for. Open enum. approval and question wait for a person. workers:
+        sub-agents of the turn run. timer: the turn set itself a wait that has not ended. rate_limit: the model
+        provider limits requests and the turn is tried again. retry: the turn is tried again for another reason.
+        engine: the engine has sent nothing yet, or has gone quiet. none: none of these.'
     Capabilities:
       type: object
       required:
@@ -1254,6 +1269,14 @@ components:
               description: Whether POST /v1/crew/chats, for the machine owner, can be used. It is false while Shared
                 Crew is on, to an app credential, and to a caller the gateway cannot tell is the machine owner, whose
                 create is 403 owner_only (amendment, 2026-12-23, proposed).
+            bot_health:
+              type: boolean
+              description: 'Amendment, 2026-12-23, proposed: whether GET /v1/crew/owner/bots/{slug}/health is served
+                and bot.health.changed is sent. False to an app credential.'
+            bot_restart:
+              type: boolean
+              description: 'Amendment, 2026-12-23, proposed: whether POST /v1/crew/owner/bots/{slug}/restart is served.
+                False to an app credential.'
         agents:
           type: object
           additionalProperties:
@@ -1386,6 +1409,7 @@ components:
           - notice
           - bot.reply
           - bot.turn.completed
+          - bot.health.changed
           - chat.turn.completed
           - chat.created
           - chat.updated
@@ -1693,6 +1717,26 @@ components:
                     - number
                     - 'null'
                     description: null when the engine does not bill in credits.
+        bot.health.changed:
+          stream: instance stream, the machine owner's only
+          description: 'Amendment, 2026-12-23, proposed. While a turn runs in a Bot''s own chat, its status, what it
+            waits for and whether it is stalled are sampled every few seconds, and a change is sent. A wait shorter
+            than one sample may send no event, and a turn that never waits sends none. The event says when to read;
+            GET /v1/crew/owner/bots/{slug}/health is the answer.'
+          data:
+            type: object
+            properties:
+              bot:
+                type: string
+                description: The Bot's name.
+              status:
+                enum:
+                - idle
+                - running
+              waiting_for:
+                $ref: '#/components/schemas/BotWaitingFor'
+              stalled:
+                type: boolean
         response.completed:
           stream: instance stream, only to the caller that started this background turn
           description: 'The end of a POST /v1/responses turn sent with background: true, one type per status

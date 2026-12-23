@@ -339,11 +339,13 @@ async def stop_turn(
     on_soft: Callable[[], Awaitable[None]] | None = None,
     on_hard: Callable[[], Awaitable[None]] | None = None,
     ack_budget: float | None = None,
+    spare_cotenants: bool = False,
 ) -> StopOutcome:
     """Cooperatively stop a turn, escalating to reset and eager respawn.
 
     *owned_by* scopes the queue clear to one presser's entries and *ack_budget*
     replaces the configured cancel wait (``SessionLifecycle.stop_turn``).
+    *spare_cotenants* keeps the other chats of a shared engine process out of it.
     """
     return await self._lifecycle_boundary().stop_turn(
         key,
@@ -353,7 +355,18 @@ async def stop_turn(
         on_soft=on_soft,
         on_hard=on_hard,
         ack_budget=ack_budget,
+        spare_cotenants=spare_cotenants,
     )
+
+
+def start_in_flight(self: SessionManager, key: str) -> bool:
+    """Whether a successor or any other start is under way for *key*."""
+    return self._lifecycle_boundary().start_in_flight(key)
+
+
+def shared_child_ids(self: SessionManager, key: str) -> tuple[str, ...]:
+    """The ids of *key*'s live sub-agents that end with its engine session."""
+    return self._lifecycle_boundary().shared_child_ids(key)
 
 
 def stop_generation(self: SessionManager, key: str) -> int:

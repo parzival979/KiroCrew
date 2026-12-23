@@ -77,6 +77,10 @@ session key's own (`_Entry.admits`). A runtime lives while at least one lease is
 outstanding; the **last** release hands it back for teardown and every earlier
 release only drops a reference.
 
+A Bot restart (session.md, *Bot restart*) releases its own lease and nothing else. On a process
+with another lease it calls `close_to_joins(pid)` first: the other sessions stay, the Bot's
+successor lands on another process, and the last release ends the old one.
+
 **One session key per process.** The allocator starts one session twice at once on
 purpose — it carries a race budget, and a person's FOREGROUND claim deliberately
 does not join a BACKGROUND start but cold-starts at its own priority — and both

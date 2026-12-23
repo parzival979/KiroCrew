@@ -707,6 +707,13 @@ async def _start_next_queued_turn(
     if _gateway_shutdown_requested(state):
         return False
 
+    # A restart of this chat's engine session keeps the queue until the new session is
+    # there or could not start, then drains it itself.
+    from kiro_crew.dashboard import engine_restart_hold
+
+    if engine_restart_hold.holds(slot):
+        return False
+
     # After a person's Stop no sub-agent report starts a turn: each waits aside for
     # the tab's next turn (``stop_report_hold``).
     from kiro_crew.dashboard import stop_report_hold

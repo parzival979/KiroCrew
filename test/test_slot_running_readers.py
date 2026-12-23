@@ -352,6 +352,15 @@ def test_running_and_turn_running_slot_readers_are_enumerated() -> None:
         **{
             site: execution
             for site in {
+                # Health tells whether a turn runs. A reservation alone has no turn to
+                # describe.
+                ("crew_api_owner_bot_health.py", "_turn"),
+                ("crew_api_owner_bot_health.py", "_watch"),
+                # The restart holds the reservation itself, so it asks for the turn it
+                # stops, for its end and for one a queued message started.
+                ("crew_api_owner_bot_restart.py", "_claim"),
+                ("crew_api_owner_bot_restart.py", "_turn_ended"),
+                ("crew_api_owner_bot_restart.py", "_await_engine"),
                 # A card send is refused while a turn executes. It also reads the
                 # reservation directly (`_turn_admission_reserved`), which this
                 # table does not enumerate.

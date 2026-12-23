@@ -633,6 +633,7 @@ concurrency or wake limit was hit).
 | 409 | `conflict_error` | `idempotency_key_in_use` | Proposed, 2026-12-03: a request with the same `Idempotency-Key` and the same body is still running; with `Retry-After`. On `POST /v1/responses` the body's `response_id` names the turn once it can be read back |
 | 409 | `conflict_error` | `grant_request_already_resolved` | Owner tier only: the grant request named on `POST /v1/crew/owner/grant-requests/{request_id}/decision` was already answered |
 | 409 | `conflict_error` | `ambiguous_slug` | Owner tier only, proposed amendment, 2026-12-18: several Bots share the slug in the path of `/v1/crew/owner/bots/{slug}`; the `member` query parameter names the one meant |
+| 409 | `conflict_error` | `chat_busy`, `workers_running`, `bot_has_no_chat` | Owner tier only, proposed amendment, 2026-12-23: on `POST /v1/crew/owner/bots/{slug}/restart`, the chat is being compacted or closed, sub-agents run inside its engine session, or another Bot of the same slug holds the chat; nothing was stopped |
 | 409 | `conflict_error` | `channel_paused`, `channel_closed` | Planned, proposed amendment, 2026-12-16: a Bot posted in a paused channel, or anyone posted or added a member in a closed one |
 | 409 | `conflict_error` | `name_taken` | Proposed, 2026-12-16: on `POST /v1/crew/bot-messaging/channels`, a Kiro bot messaging channel of that name exists |
 | 410 | `resync_required_error` | `resync_required` | The event cursor is stale or untrustworthy; the body carries `oldest_seq` and `latest_seq` |
@@ -649,6 +650,7 @@ concurrency or wake limit was hit).
 | 503 | `server_error` | `instance_unavailable` | The user's Kiro Crew is offline |
 | 503 | `server_error` | `prune_in_progress` | Only on endpoints that read the Bot roster: the gateway is still tidying it after a start. Proposed, 2026-12-23: also on a `POST` under `/v1/crew/chats` |
 | 503 | `server_error` | `audit_unavailable` | Owner tier only, proposed amendment, 2026-12-18: on `PATCH /v1/crew/owner/bots/{slug}`, a change that gives the Bot more trust could not be recorded, so it was not made |
+| 503 | `server_error` | `engine_start_failed`, `restart_incomplete` | Owner tier only, proposed amendment, 2026-12-23: on `POST /v1/crew/owner/bots/{slug}/restart`, the turn is stopped and the new engine did not start, or the turn did not end in time |
 
 Both `type` and `code` are open sets: a client treats an unknown `code` by its HTTP status.
 
@@ -1104,6 +1106,58 @@ The setting is changed in the config file or with `kirocrew config set`. The set
 `PATCH /api/config/kirocrew`, does not change it.
 
 The Kiro relay is a separate path with its own rules and is outside this amendment.
+
+#### 8.1 A Bot that is stuck (proposed amendment, 2026-12-23)
+
+`GET /v1/crew/owner/bots/{slug}/health` tells the owner whether the Bot's own chat is moving. It
+answers the state of the chat, the state of its engine, how many messages are queued and, while a
+turn runs, when the turn started, when something last happened in it and what it waits for: an
+approval, an answer to a question, its workers, a timer it set, a rate limit, a retry, the engine, or
+nothing.
+
+1. `stalled` is the verdict the dashboard's session health already gives: no progress for
+   `stall_after_seconds`. The API adds no second threshold. A turn that waits for a person is never
+   `stalled`.
+2. `GET /v1/crew/owner/bots/{slug}` keeps its body.
+3. While a Bot's turn runs, a change of `status`, `waiting_for` or `stalled` is sent on the owner's
+   instance stream as `bot.health.changed`. The event carries the Bot's name and fixed words, never
+   message text. The state is sampled, so a wait shorter than one sample may send no event. The read is
+   the truth; the event says when to read.
+
+`POST /v1/crew/owner/bots/{slug}/restart` stops the running turn of the Bot's own chat, ends its engine
+session and starts another one. The transcript, the memory, the queued messages and the Bot's workers
+stay.
+
+4. The stopped turn ends as `cancelled` and its stream sends its terminal event. Its message is not
+   sent again. The caller reads the transcript, decides whether the work was done, and sends a new
+   message if it was not. A retry that the gateway had already queued for it is dropped. Messages that
+   were queued run once the new session is there, in order.
+5. A restart ends only what the Bot's chat owns. When the engine process is shared, the other chats
+   keep it: the process takes no new chat, the Bot gets another process, and the old one ends with its
+   last user. A tool call the Bot had already sent from a shared process is not taken back. A command
+   the engine left running in the background ends with the engine.
+6. A restart is refused, and nothing is stopped, while the chat is being compacted (`409 chat_busy`) and
+   while sub-agents run inside the same engine session (`409 workers_running`, which names them).
+7. A second restart during a restart joins the first and gets the same answer.
+8. The answer is `200` only when the new engine session is live, or when none starts before the next
+   message (`"engine": "not_started"`), as for a chat whose engine session had already ended. It is `202` with `"engine": "starting"` when the session is
+   still starting, and `503 engine_start_failed` when it could not start: the old turn is stopped all
+   the same, and the next message tries again.
+
+After the gateway dies. This was measured on a real gateway that was ended with SIGKILL while a Bot's
+turn ran, and again while a restart ran.
+
+9. No terminal event is sent for that turn, because nothing is left to send it, and the connection of
+   the restart call ends with no answer.
+10. After the gateway starts again the turn does not read as running: `health` answers `idle` with no
+    `turn`, and the chat's row in `GET /v1/crew/chats` is `idle`. The transcript holds a row that says the
+    turn was interrupted. When it died during a restart, it holds the row of the stop instead.
+11. The owner's instance stream may answer `410 resync_required` to an old cursor. The caller then reads
+    `health` and the transcript and goes on from `latest_seq`.
+12. The message is not sent again. The next message starts a new engine session.
+
+Both are the machine owner's alone; an app reads the features `bot_health` and `bot_restart` of
+`GET /v1/crew/capabilities` as `false`.
 
 ### 9. Versioning and compatibility
 

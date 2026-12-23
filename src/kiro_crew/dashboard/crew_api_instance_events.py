@@ -13,7 +13,8 @@ the chat events, for the chats its chat list shows: ``chat.turn.completed``
 and ``chat.turn.started`` (``crew_api_chat_list_events``); and ``bot.turn.completed``, for the turns its own
 wakes ran (``crew_api_bot_wake``), and ``response.<status>``, for the ends of its
 ``background: true`` turns (``crew_api_responses``). The owner's stream holds the owner's wakes' ends,
-and the other events are written to the owner's stream only. Writing an event to each stream that may see it, each with its own ``seq``, is
+and the other events, ``bot.health.changed`` (``crew_api_owner_bot_health``) among them,
+are written to the owner's stream only. Writing an event to each stream that may see it, each with its own ``seq``, is
 what keeps a grant from learning from its numbers or its lines that another grant,
 another grant's conversation or a chat it may not list exists.
 
@@ -137,6 +138,9 @@ GRANT_REVOKED: Final = "grant.revoked"
 CHAT_TURN_COMPLETED: Final = "chat.turn.completed"
 #: The end of a turn a wake started, written by ``crew_api_bot_wake`` to the waker's stream.
 BOT_TURN_COMPLETED: Final = "bot.turn.completed"
+#: A running Bot turn's wait or stall changed, written by ``crew_api_owner_bot_health`` to
+#: the owner's stream alone.
+BOT_HEALTH_CHANGED: Final = "bot.health.changed"
 #: The end of a ``background: true`` turn, written by ``crew_api_responses`` to its
 #: caller's stream: one type per status a turn ends in.
 RESPONSE_COMPLETED: Final = "response.completed"
@@ -161,6 +165,7 @@ TYPES: Final = (
     GRANT_REVOKED,
     CHAT_TURN_COMPLETED,
     BOT_TURN_COMPLETED,
+    BOT_HEALTH_CHANGED,
     CHAT_CREATED,
     CHAT_UPDATED,
     CHAT_CLOSED,
@@ -169,6 +174,8 @@ TYPES: Final = (
 )
 #: The ``data`` keys of a wake's turn event.
 _BOT_TURN_DATA: Final = frozenset({"bot", "wake_ref", "result"})
+#: The ``data`` keys of a Bot health event.
+_BOT_HEALTH_DATA: Final = frozenset({"bot", "status", "waiting_for", "stalled"})
 #: The ``data`` keys of each chat event.
 _CHAT_DATA: Final = {
     CHAT_TURN_COMPLETED: frozenset({"chat", "turn", "result"}),
@@ -229,6 +236,7 @@ def _checked(raw: Any, after: int) -> dict[str, Any]:
         and isinstance(data, dict)
         and (raw["type"] not in _CHAT_DATA or _chat_data(raw["type"], conversation, data))
         and (raw["type"] != BOT_TURN_COMPLETED or _bot_turn_data(conversation, data))
+        and (raw["type"] != BOT_HEALTH_CHANGED or _bot_health_data(conversation, data))
     ):
         raise ValueError("event has a wrong value")
     return raw
@@ -264,6 +272,17 @@ def _bot_turn_data(conversation: Any, data: dict[str, Any]) -> bool:
         conversation is None
         and set(data) == _BOT_TURN_DATA
         and all(isinstance(data[key], str) for key in _BOT_TURN_DATA)
+    )
+
+
+def _bot_health_data(conversation: Any, data: dict[str, Any]) -> bool:
+    """Whether a ``bot.health.changed`` line holds what it may: no conversation, the
+    Bot's name, two state words and a flag."""
+    return (
+        conversation is None
+        and set(data) == _BOT_HEALTH_DATA
+        and all(isinstance(data[key], str) for key in ("bot", "status", "waiting_for"))
+        and isinstance(data["stalled"], bool)
     )
 
 

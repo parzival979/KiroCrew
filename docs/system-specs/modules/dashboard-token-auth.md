@@ -788,7 +788,7 @@ On a Crew API path (every `/v1/` path except the frozen `POST /v1/chat/completio
      (`response.completed`, `response.failed`, `response.incomplete` and
      `response.cancelled` for its own background turns,
      `crew_api_response_background`), `403 insufficient_scope` without any of
-     them, and `403 owner_only` for a chat's own stream (`?chat=`,
+     them (`bot.health.changed` is on the machine owner's stream alone), and `403 owner_only` for a chat's own stream (`?chat=`,
      `crew_api_chat_events`), which serves the machine owner alone; the
      credential is judged again
      (`app_credential_refusal_for`) while its stream or its wait is open (a

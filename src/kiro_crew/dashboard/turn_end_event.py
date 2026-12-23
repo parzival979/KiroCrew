@@ -27,7 +27,8 @@ turn's stop reason and whether a terminal event arrived (:func:`ran_result`), th
 only place every started turn passes once; if the finally is cut short before the
 closer runs, the tail still sends one frame for a turn that opened
 (``turn_exit.reached_provider``): ``cancelled`` when ``asyncio.CancelledError``
-cut it short, or ``failed`` when another exception did. A turn a gateway shutdown cuts off
+cut it short, or ``failed`` when another exception did. A turn that the owner's restart
+of its engine session ends (``crew_api_owner_bot_restart``) is ``cancelled``. A turn a gateway shutdown cuts off
 before it lands sends none: the shutdown skips that turn's transcript save, so a
 read on the frame could miss the reply, and after the restart the turn reads as
 interrupted.
@@ -43,6 +44,7 @@ from kiro_crew.agent_sdk.drivers.acp_vocab import (
     STOP_REASON_CANCEL_UNACKED,
     classify_stop_reason,
 )
+from kiro_crew.dashboard import engine_restart_hold
 from kiro_crew.session import process_shutdown_requested
 
 if TYPE_CHECKING:
@@ -95,7 +97,11 @@ def note_turn_closed(turn: _ChatTurn) -> None:
         # It never started: no crew-log turn opened.
         return
     reason = turn._stop_reason or str((terminal or {}).get("stop_reason") or "")
-    turn.turn_exit.ended = ran_result(reason, terminal=terminal is not None)
+    result = ran_result(reason, terminal=terminal is not None)
+    if result == RESULT_FAILED and engine_restart_hold.holds(turn.slot):
+        # The owner's restart ended the engine session under the turn: a stop, not a fault.
+        result = RESULT_CANCELLED
+    turn.turn_exit.ended = result
 
 
 def announce_turn_end(state: DashboardState, slot: _ChatSlot, turn_exit: _TurnExit) -> str | None:
