@@ -6,7 +6,8 @@ The Bot roster wraps the handler of an existing ``/api/*`` route, whose twin sta
 registered for the clients that still call it. So do the artifact library, an artifact's
 version list and its comments, for the machine owner alone (``crew_api_owner_artifacts``),
 a Bot's goals and their writes (``crew_api_owner_goals``), the list of change cards
-(``crew_api_owner_cards``), and one Bot's configuration (``crew_api_owner_bot_config``).
+(``crew_api_owner_cards``), one Bot's configuration (``crew_api_owner_bot_config``) and its
+own MCP servers (``crew_api_owner_bot_mcp``).
 The grant-request and grant routes have
 no twin: they are the owner's side of local authorization (``crew_api_grant_requests``). Nor
 have the approval routes: they name a tool approval by an ``apr_`` id the dashboard's
@@ -89,6 +90,7 @@ from kiro_crew.dashboard import (
     crew_api_grant_requests,
     crew_api_idempotency,
     crew_api_owner_artifacts,
+    crew_api_owner_bot_mcp,
     handlers,
 )
 from kiro_crew.dashboard.crew_api_artifact_changes import (
@@ -171,6 +173,8 @@ from kiro_crew.dashboard.crew_api_workflows import (
 
 def register(app: web.Application) -> None:
     """Register the Crew API routes on *app*."""
+    from kiro_crew.dashboard.handlers.agent_capabilities import api_member_capabilities
+
     # Literal paths: test_dashboard_route_table.py reads each slice's paths from source.
     # Twin of GET /api/members (routes/agents.py); the Bot prune gate holds both.
     app.router.add_get(
@@ -252,6 +256,24 @@ def register(app: web.Application) -> None:
     app.router.add_post(
         "/v1/crew/owner/bots/{slug}/avatar",
         avatar_route(handlers.api_kirocrew_agent_avatar_upload),
+    )
+    # One Bot's own MCP servers, for the machine owner alone (crew_api_owner_bot_mcp): the
+    # service behind /api/agents/{name}/capabilities, whose handler is the twin here.
+    app.router.add_get(
+        "/v1/crew/owner/bots/{slug}/mcp-servers",
+        crew_api_owner_bot_mcp.list_route(api_member_capabilities),
+    )
+    app.router.add_get(
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        crew_api_owner_bot_mcp.read_route(api_member_capabilities),
+    )
+    app.router.add_put(
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        crew_api_owner_bot_mcp.write_route(api_member_capabilities),
+    )
+    app.router.add_delete(
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        crew_api_owner_bot_mcp.remove_route(api_member_capabilities),
     )
     # Twins of the Goals tab's /api/members/{slug}/goals routes, for the machine owner
     # alone (crew_api_owner_goals).

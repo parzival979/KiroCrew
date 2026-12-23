@@ -45,6 +45,7 @@ DELETE /v1/crew/bot-messaging/conversations/{conversation_id}/messages/{message_
 DELETE /v1/crew/owner/bots/{slug}
 DELETE /v1/crew/owner/bots/{slug}/goals/items/{goal_id}
 DELETE /v1/crew/owner/bots/{slug}/goals/key-results/{kr_id}
+DELETE /v1/crew/owner/bots/{slug}/mcp-servers/{server}
 DELETE /v1/crew/owner/grants/{grant_id}
 DELETE /v1/crew/schedules/{schedule_id}
 DELETE /v1/files/{file_id}
@@ -310,6 +311,8 @@ GET /v1/crew/grant
 GET /v1/crew/info
 GET /v1/crew/owner/approvals
 GET /v1/crew/owner/approvals/{approval_id}
+GET /v1/crew/owner/bots/{slug}/mcp-servers
+GET /v1/crew/owner/bots/{slug}/mcp-servers/{server}
 GET /v1/crew/owner/cards
 GET /v1/crew/owner/grant-requests
 GET /v1/crew/owner/grant-requests/{request_id}
@@ -701,3 +704,4 @@ PUT /v1/crew/bot-messaging/conversations/{conversation_id}/members/{member}
 PUT /v1/crew/bot-messaging/conversations/{conversation_id}/messages/{message_id}/reactions/{name}
 PUT /v1/crew/owner/bots/{slug}/goals/key-results
 PUT /v1/crew/owner/bots/{slug}/goals/long-term
+PUT /v1/crew/owner/bots/{slug}/mcp-servers/{server}

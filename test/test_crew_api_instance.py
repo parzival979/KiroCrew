@@ -70,7 +70,14 @@ async def test_the_owner_gets_the_capabilities_this_gateway_serves(monkeypatch) 
         "api_version": {"current": "1.0"},
         # POST /v1/files is served; no turn takes a file yet, so input stays text.
         "features": {
-            name: name in {"background", "chat_create", "file_uploads", "tool_call_details"}
+            name: name
+            in {
+                "background",
+                "chat_create",
+                "file_uploads",
+                "tool_call_details",
+                "owner_bot_mcp_servers",
+            }
             for name in instance.FEATURES
         },
         "agents": {"scout": agent, "writer": agent},
@@ -95,7 +102,7 @@ def test_no_feature_is_reported_that_no_route_serves() -> None:
     # A feature joins SERVED_FEATURES in the change that serves it, and this pin
     # moves with it.
     assert instance.SERVED_FEATURES == frozenset(
-        {"background", "chat_create", "file_uploads", "tool_call_details"}
+        {"background", "chat_create", "file_uploads", "tool_call_details", "owner_bot_mcp_servers"}
     )
     assert instance.SERVED_FEATURES <= set(instance.FEATURES)
 

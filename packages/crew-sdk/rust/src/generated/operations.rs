@@ -92,6 +92,10 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { name: "delete_owner_bot_key_result", id: "deleteOwnerBotKeyResult", spec_id: "delete_v1_crew_owner_bots_slug_goals_key_results_kr_id", method: "DELETE", path: "/v1/crew/owner/bots/{slug}/goals/key-results/{kr_id}", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "cancel_owner_bot_key_result_removal", id: "cancelOwnerBotKeyResultRemoval", spec_id: "post_v1_crew_owner_bots_slug_goals_key_results_kr_id_restore", method: "POST", path: "/v1/crew/owner/bots/{slug}/goals/key-results/{kr_id}/restore", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "update_owner_bot_goal", id: "updateOwnerBotGoal", spec_id: "put_v1_crew_owner_bots_slug_goals_long_term", method: "PUT", path: "/v1/crew/owner/bots/{slug}/goals/long-term", tier: "owner", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "list_owner_bot_mcp_servers", id: "listOwnerBotMcpServers", spec_id: "get_v1_crew_owner_bots_slug_mcp_servers", method: "GET", path: "/v1/crew/owner/bots/{slug}/mcp-servers", tier: "owner", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "get_owner_bot_mcp_server", id: "getOwnerBotMcpServer", spec_id: "get_v1_crew_owner_bots_slug_mcp_servers_server", method: "GET", path: "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", tier: "owner", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "update_owner_bot_mcp_server", id: "updateOwnerBotMcpServer", spec_id: "put_v1_crew_owner_bots_slug_mcp_servers_server", method: "PUT", path: "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", tier: "owner", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "delete_owner_bot_mcp_server", id: "deleteOwnerBotMcpServer", spec_id: "delete_v1_crew_owner_bots_slug_mcp_servers_server", method: "DELETE", path: "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "list_owner_cards", id: "listOwnerCards", spec_id: "get_v1_crew_owner_cards", method: "GET", path: "/v1/crew/owner/cards", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "decide_owner_card", id: "decideOwnerCard", spec_id: "post_v1_crew_owner_cards_card_id_decision", method: "POST", path: "/v1/crew/owner/cards/{card_id}/decision", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "list_owner_grant_requests", id: "listOwnerGrantRequests", spec_id: "get_v1_crew_owner_grant_requests", method: "GET", path: "/v1/crew/owner/grant-requests", tier: "owner", phase: "1a", status: "available", stream_event: None },
@@ -1572,6 +1576,96 @@ pub async fn update_owner_bot_goal(crew: &Crew, slug: &str, body: &types::OwnerG
     let mut call = Call::new("PUT", "/v1/crew/owner/bots/{slug}/goals/long-term", vec![("slug", slug.to_string())], &[Auth::Bearer]);
     if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
     call.body = Body::Json(serde_json::to_value(body).map_err(Error::Encode)?);
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`list_owner_bot_mcp_servers`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListOwnerBotMcpServersParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+    /// The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+    pub member: Option<String>,
+}
+
+/// A Bot's own MCP servers (Owner view)
+///
+/// `GET /v1/crew/owner/bots/{slug}/mcp-servers`.
+///
+/// Proposed amendment, 2026-12-23. The MCP servers in the Bot's own agent file, with the file's revision and each server's status. They reach the Bot's worker sessions, its scheduled jobs and the agents it spawns, not the Bot's own chat, nor a POST /v1/responses turn that names the Bot: that turn runs in the Bot's chat session. The servers every worker has are not listed. No environment variable's or header's value is in an answer: each name says whether it is set and where it is kept. A credential recognized in the command, an argument or the URL is shown as [REDACTED], but one in a plain argument cannot be recognized, so a secret belongs in env or headers. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+pub async fn list_owner_bot_mcp_servers(crew: &Crew, slug: &str, params: &ListOwnerBotMcpServersParams) -> Result<types::OwnerBotMcpServerList, Error> {
+    let mut call = Call::new("GET", "/v1/crew/owner/bots/{slug}/mcp-servers", vec![("slug", slug.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    if let Some(one) = &params.member { call.query.push(("member", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`get_owner_bot_mcp_server`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GetOwnerBotMcpServerParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+    /// The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+    pub member: Option<String>,
+}
+
+/// One of a Bot's MCP servers (Owner view)
+///
+/// `GET /v1/crew/owner/bots/{slug}/mcp-servers/{server}`.
+///
+/// Proposed amendment, 2026-12-23. One row of GET /v1/crew/owner/bots/{slug}/mcp-servers. 404 not_found when the Bot's file adds no server of that name. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+pub async fn get_owner_bot_mcp_server(crew: &Crew, slug: &str, server: &str, params: &GetOwnerBotMcpServerParams) -> Result<types::OwnerBotMcpServer, Error> {
+    let mut call = Call::new("GET", "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", vec![("slug", slug.to_string()), ("server", server.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    if let Some(one) = &params.member { call.query.push(("member", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`update_owner_bot_mcp_server`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UpdateOwnerBotMcpServerParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+    /// The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+    pub member: Option<String>,
+}
+
+/// Add or replace one of a Bot's MCP servers (Owner view)
+///
+/// `PUT /v1/crew/owner/bots/{slug}/mcp-servers/{server}`.
+///
+/// Proposed amendment, 2026-12-23. Adds the server, or replaces the whole of it: a variable or header the body does not name is removed. A command server is a program this machine runs. revision is the one the read answered; 409 stale_revision when the file changed since, and nothing is written. {"keep": true} keeps a stored value, but a header's is not kept when url changes (400). [REDACTED] sent back in the place a read showed it keeps what is stored; an argument's only while the arguments before it are as the read showed them (400 otherwise). Values are stored as they are in the Bot's agent file, which only the owner's account can read; storing one in the secrets vault, or naming a vault secret, is 400 unsupported_parameter. Adding a server approves none of its tools: they ask as the Bot's approval mode says, though a wildcard approval, or one kept outside the Bot's agent file, that the owner saved before covers them too. When the command, its arguments or the URL change, the approvals saved in that file for the server's tools are removed. 409 approval_rule_exists when a permissions rule in that file allows the tools of a new or changed server by name; nothing is written. A running turn is not changed; an idle worker takes the file at once and a busy one when its turn ends. gateway_restart_required is true when the MCP gateway takes the change only after a restart. 409 name_taken for a name Kiro Crew's own servers use, and for an app's server (app:server), which starts as the app says; it can be read and removed. 403 blocked_by_policy when this machine's policy refuses the server. 503 audit_unavailable when the write cannot be recorded, and 503 capabilities_unavailable when the file cannot be read or written; nothing is changed. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only. A write must come over loopback or carry an allowed Origin or Referer: the gateway's cross-site check refuses any other write with a plain-text 403 before it reads the credential.
+pub async fn update_owner_bot_mcp_server(crew: &Crew, slug: &str, server: &str, body: &types::OwnerBotMcpServerWrite, params: &UpdateOwnerBotMcpServerParams) -> Result<types::OwnerBotMcpServerSaved, Error> {
+    let mut call = Call::new("PUT", "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", vec![("slug", slug.to_string()), ("server", server.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    if let Some(one) = &params.member { call.query.push(("member", one.to_string())); }
+    call.body = Body::Json(serde_json::to_value(body).map_err(Error::Encode)?);
+    let expect = Expect::Json(&[200, 201]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`delete_owner_bot_mcp_server`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeleteOwnerBotMcpServerParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+    /// The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+    pub member: Option<String>,
+}
+
+/// Remove one of a Bot's MCP servers (Owner view)
+///
+/// `DELETE /v1/crew/owner/bots/{slug}/mcp-servers/{server}`.
+///
+/// Proposed amendment, 2026-12-23. Removes the server from the Bot's agent file with its variables, its headers and the approvals saved for its tools. A vault secret the owner referred to in the dashboard stays in the vault. A worker session that started with the server keeps its owner-only launch record, with the values, while its engine runs; one left behind is removed at a gateway start more than 7 days after it was written. 409 stale_revision when the file changed since revision. 503 audit_unavailable when the removal cannot be recorded; nothing is changed. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only. A write must come over loopback or carry an allowed Origin or Referer: the gateway's cross-site check refuses any other write with a plain-text 403 before it reads the credential.
+pub async fn delete_owner_bot_mcp_server(crew: &Crew, slug: &str, server: &str, revision: &str, params: &DeleteOwnerBotMcpServerParams) -> Result<types::OwnerBotMcpServerDeleted, Error> {
+    let mut call = Call::new("DELETE", "/v1/crew/owner/bots/{slug}/mcp-servers/{server}", vec![("slug", slug.to_string()), ("server", server.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    if let Some(one) = &params.member { call.query.push(("member", one.to_string())); }
+    call.query.push(("revision", revision.to_string()));
     let expect = Expect::Json(&[200]);
     crew.send(call, expect).await?.json().await
 }

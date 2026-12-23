@@ -655,6 +655,46 @@ OPERATIONS: dict[str, Operation] = {
         "available",
         None,
     ),
+    "list_owner_bot_mcp_servers": Operation(
+        "listOwnerBotMcpServers",
+        "get_v1_crew_owner_bots_slug_mcp_servers",
+        "GET",
+        "/v1/crew/owner/bots/{slug}/mcp-servers",
+        "owner",
+        "1b",
+        "available",
+        None,
+    ),
+    "get_owner_bot_mcp_server": Operation(
+        "getOwnerBotMcpServer",
+        "get_v1_crew_owner_bots_slug_mcp_servers_server",
+        "GET",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        "owner",
+        "1b",
+        "available",
+        None,
+    ),
+    "update_owner_bot_mcp_server": Operation(
+        "updateOwnerBotMcpServer",
+        "put_v1_crew_owner_bots_slug_mcp_servers_server",
+        "PUT",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        "owner",
+        "1b",
+        "available",
+        None,
+    ),
+    "delete_owner_bot_mcp_server": Operation(
+        "deleteOwnerBotMcpServer",
+        "delete_v1_crew_owner_bots_slug_mcp_servers_server",
+        "DELETE",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        "owner",
+        "1b",
+        "available",
+        None,
+    ),
     "list_owner_cards": Operation(
         "listOwnerCards",
         "get_v1_crew_owner_cards",
@@ -3115,6 +3155,136 @@ def update_owner_bot_goal(
             404: m.Error,
             409: m.Error,
             413: m.Error,
+            500: m.Error,
+            503: m.Error,
+        },
+    )
+    return result
+
+
+def list_owner_bot_mcp_servers(
+    t: Transport,
+    slug: str,
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+    member: str | None = None,
+) -> m.OwnerBotMcpServerList:
+    """A Bot's own MCP servers (Owner view)
+
+    Proposed amendment, 2026-12-23. The MCP servers in the Bot's own agent file, with the file's revision and each server's status. They reach the Bot's worker sessions, its scheduled jobs and the agents it spawns, not the Bot's own chat, nor a POST /v1/responses turn that names the Bot: that turn runs in the Bot's chat session. The servers every worker has are not listed. No environment variable's or header's value is in an answer: each name says whether it is set and where it is kept. A credential recognized in the command, an argument or the URL is shown as [REDACTED], but one in a plain argument cannot be recognized, so a secret belongs in env or headers. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+    """
+    result: m.OwnerBotMcpServerList = t.call(
+        "GET",
+        "/v1/crew/owner/bots/{slug}/mcp-servers",
+        path_params={"slug": slug},
+        query={"member": member},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.OwnerBotMcpServerList},
+        errors={401: m.Error, 403: m.Error, 404: m.Error, 409: m.Error, 500: m.Error, 503: m.Error},
+    )
+    return result
+
+
+def get_owner_bot_mcp_server(
+    t: Transport,
+    slug: str,
+    server: str,
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+    member: str | None = None,
+) -> m.OwnerBotMcpServer:
+    """One of a Bot's MCP servers (Owner view)
+
+    Proposed amendment, 2026-12-23. One row of GET /v1/crew/owner/bots/{slug}/mcp-servers. 404 not_found when the Bot's file adds no server of that name. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+    """
+    result: m.OwnerBotMcpServer = t.call(
+        "GET",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        path_params={"slug": slug, "server": server},
+        query={"member": member},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.OwnerBotMcpServer},
+        errors={401: m.Error, 403: m.Error, 404: m.Error, 409: m.Error, 500: m.Error, 503: m.Error},
+    )
+    return result
+
+
+def update_owner_bot_mcp_server(
+    t: Transport,
+    slug: str,
+    server: str,
+    body: m.OwnerBotMcpServerWrite | dict[str, Any],
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+    member: str | None = None,
+) -> m.OwnerBotMcpServerSaved:
+    """Add or replace one of a Bot's MCP servers (Owner view)
+
+    Proposed amendment, 2026-12-23. Adds the server, or replaces the whole of it: a variable or header the body does not name is removed. A command server is a program this machine runs. revision is the one the read answered; 409 stale_revision when the file changed since, and nothing is written. {"keep": true} keeps a stored value, but a header's is not kept when url changes (400). [REDACTED] sent back in the place a read showed it keeps what is stored; an argument's only while the arguments before it are as the read showed them (400 otherwise). Values are stored as they are in the Bot's agent file, which only the owner's account can read; storing one in the secrets vault, or naming a vault secret, is 400 unsupported_parameter. Adding a server approves none of its tools: they ask as the Bot's approval mode says, though a wildcard approval, or one kept outside the Bot's agent file, that the owner saved before covers them too. When the command, its arguments or the URL change, the approvals saved in that file for the server's tools are removed. 409 approval_rule_exists when a permissions rule in that file allows the tools of a new or changed server by name; nothing is written. A running turn is not changed; an idle worker takes the file at once and a busy one when its turn ends. gateway_restart_required is true when the MCP gateway takes the change only after a restart. 409 name_taken for a name Kiro Crew's own servers use, and for an app's server (app:server), which starts as the app says; it can be read and removed. 403 blocked_by_policy when this machine's policy refuses the server. 503 audit_unavailable when the write cannot be recorded, and 503 capabilities_unavailable when the file cannot be read or written; nothing is changed. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only. A write must come over loopback or carry an allowed Origin or Referer: the gateway's cross-site check refuses any other write with a plain-text 403 before it reads the credential.
+    """
+    result: m.OwnerBotMcpServerSaved = t.call(
+        "PUT",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        path_params={"slug": slug, "server": server},
+        query={"member": member},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=body,
+        body_kind="json",
+        auth=["bearer"],
+        ok={200: m.OwnerBotMcpServerSaved, 201: m.OwnerBotMcpServerSaved},
+        errors={
+            400: m.Error,
+            401: m.Error,
+            403: m.Error,
+            404: m.Error,
+            409: m.Error,
+            413: m.Error,
+            500: m.Error,
+            503: m.Error,
+        },
+    )
+    return result
+
+
+def delete_owner_bot_mcp_server(
+    t: Transport,
+    slug: str,
+    server: str,
+    revision: str,
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+    member: str | None = None,
+) -> m.OwnerBotMcpServerDeleted:
+    """Remove one of a Bot's MCP servers (Owner view)
+
+    Proposed amendment, 2026-12-23. Removes the server from the Bot's agent file with its variables, its headers and the approvals saved for its tools. A vault secret the owner referred to in the dashboard stays in the vault. A worker session that started with the server keeps its owner-only launch record, with the values, while its engine runs; one left behind is removed at a gateway start more than 7 days after it was written. 409 stale_revision when the file changed since revision. 503 audit_unavailable when the removal cannot be recorded; nothing is changed. 409 bot_file_required when the Bot shares an agent template and has no agent file of its own. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only. A write must come over loopback or carry an allowed Origin or Referer: the gateway's cross-site check refuses any other write with a plain-text 403 before it reads the credential.
+    """
+    result: m.OwnerBotMcpServerDeleted = t.call(
+        "DELETE",
+        "/v1/crew/owner/bots/{slug}/mcp-servers/{server}",
+        path_params={"slug": slug, "server": server},
+        query={"member": member, "revision": revision},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.OwnerBotMcpServerDeleted},
+        errors={
+            400: m.Error,
+            401: m.Error,
+            403: m.Error,
+            404: m.Error,
+            409: m.Error,
             500: m.Error,
             503: m.Error,
         },

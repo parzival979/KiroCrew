@@ -1907,6 +1907,30 @@ own spec. One record keyed by template name.
   below (`live_sessions_apply_mcp_live`); a session that cannot apply it live picks it
   up on the next session.
 
+### A Bot's servers over the Crew API
+
+`/v1/crew/owner/bots/{slug}/mcp-servers` (`dashboard/crew_api_owner_bot_mcp.py`) lets the
+machine owner list, add, replace and remove the servers of a Bot's own agent file
+(`mates/agents/<id>.json`) with no dashboard. It saves through the service behind the
+Bot's Capabilities page, so the revision lock, the governance filter, the overlay refresh
+and the worker reload are the same.
+
+- **Who gets the server.** The Bot's worker sessions (`kirocrew-mate-worker`). The Bot's
+  own chat runs `kirocrew-mate-conductor` and does not get it, and neither does a
+  `POST /v1/responses` turn that names the Bot.
+- **When.** An idle worker reloads at once, a busy one when its turn ends.
+  `gateway_restart_required` in the answer means the MCP gateway needs a restart first.
+- **Approvals.** A new server, or one whose command, arguments or URL changed, starts with
+  no saved approval. A wildcard approval the owner saved for every server still covers it.
+- **Values.** Environment variables and headers are stored as they are in the agent file,
+  and a read never gives them back. A `secret://` reference is refused here; one stored in
+  the dashboard reads as `stored_in: vault`. Removing the server takes its values out of
+  the agent file. A worker session that already started with it keeps an owner-only launch
+  record that holds them (`kas-mcp-launch/`, `acp/kas_env_launch.py`) while its engine
+  runs; one left behind is removed at a gateway start more than 7 days after it was written.
+- **Status.** `disabled`, or `not_checked`: no route tries a server, so an answer never
+  says that one works, nor why one does not start.
+
 ### Live reconcile: when no restart is needed at all
 
 kiro-cli 2.10.0+ watches `~/.kiro/agents` and `mcp.json` and reconciles a

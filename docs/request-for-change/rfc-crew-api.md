@@ -623,6 +623,7 @@ concurrency or wake limit was hit).
 | 403 | `permission_error` | `not_bound` | Planned, proposed amendment, 2026-12-16: a worker reported on a work-ledger item it is not bound to |
 | 403 | `permission_error` | `lts_gate_closed` | Proposed, 2026-12-19: on `/v1/crew/owner/cards` and `/v1/crew/owner/cards/{card_id}/decision` (proposed, 2026-12-23: and on every route under `/v1/crew/chats`), an LTS build whose Kiro sign-in was lost while it runs refuses every route but sign-in until the owner signs in again |
 | 403 | `permission_error` | `origin_not_allowed` | Proposed, 2026-12-23: on `POST /v1/crew/chats` and `POST /v1/crew/chats/{chat_id}/messages`, the `Host` header, or the `Origin` of a request that a bearer token alone does not carry, is not one this Kiro Crew serves. On the web address of an app or of a relayed Crew, and for a request the HTTP server itself refuses, the answer is not this error object |
+| 403 | `permission_error` | `blocked_by_policy` | Owner tier only, proposed amendment, 2026-12-23: on `/v1/crew/owner/bots/{slug}/mcp-servers`, this machine's policy does not allow the MCP server; it is not stored |
 | 404 | `not_found_error` | `not_found`, `model_not_found` | Missing, or the caller may not know it exists |
 | 404 | `not_found_error` | `idempotency_result_gone` | Proposed, 2026-12-03: the first result of this `Idempotency-Key` is no longer kept; it is not run again |
 | 405 | `invalid_request_error` | `method_not_supported` | A method this API does not support |
@@ -635,6 +636,7 @@ concurrency or wake limit was hit).
 | 409 | `conflict_error` | `ambiguous_slug` | Owner tier only, proposed amendment, 2026-12-18: several Bots share the slug in the path of `/v1/crew/owner/bots/{slug}`; the `member` query parameter names the one meant |
 | 409 | `conflict_error` | `channel_paused`, `channel_closed` | Planned, proposed amendment, 2026-12-16: a Bot posted in a paused channel, or anyone posted or added a member in a closed one |
 | 409 | `conflict_error` | `name_taken` | Proposed, 2026-12-16: on `POST /v1/crew/bot-messaging/channels`, a Kiro bot messaging channel of that name exists |
+| 409 | `conflict_error` | `bot_file_required`, `stale_revision`, `name_taken`, `approval_rule_exists` | Owner tier only, proposed amendment, 2026-12-23: on `/v1/crew/owner/bots/{slug}/mcp-servers`, the Bot has no agent file of its own to hold a server, the file changed since the revision sent, the name is one of Kiro Crew's own servers or an app's server, or a rule in the Bot's file already allows the tools of a new or changed server. Nothing is written |
 | 410 | `resync_required_error` | `resync_required` | The event cursor is stale or untrustworthy; the body carries `oldest_seq` and `latest_seq` |
 | 413 | `invalid_request_error` | `payload_too_large` | Input too large |
 | 415 | `invalid_request_error` | `unsupported_media_type`, `unsupported_content_encoding` | Proposed, 2026-12-23: on `POST /v1/crew/chats` and `POST /v1/crew/chats/{chat_id}/messages`, a body whose `Content-Type` is not JSON, or a compressed body |
@@ -649,6 +651,7 @@ concurrency or wake limit was hit).
 | 503 | `server_error` | `instance_unavailable` | The user's Kiro Crew is offline |
 | 503 | `server_error` | `prune_in_progress` | Only on endpoints that read the Bot roster: the gateway is still tidying it after a start. Proposed, 2026-12-23: also on a `POST` under `/v1/crew/chats` |
 | 503 | `server_error` | `audit_unavailable` | Owner tier only, proposed amendment, 2026-12-18: on `PATCH /v1/crew/owner/bots/{slug}`, a change that gives the Bot more trust could not be recorded, so it was not made |
+| 503 | `server_error` | `audit_unavailable`, `capabilities_unavailable` | Owner tier only, proposed amendment, 2026-12-23: on `/v1/crew/owner/bots/{slug}/mcp-servers`, a write could not be recorded, or the Bot's agent file could not be read or written; it was not made |
 
 Both `type` and `code` are open sets: a client treats an unknown `code` by its HTTP status.
 
@@ -1104,6 +1107,44 @@ The setting is changed in the config file or with `kirocrew config set`. The set
 `PATCH /api/config/kirocrew`, does not change it.
 
 The Kiro relay is a separate path with its own rules and is outside this amendment.
+
+**A Bot's MCP servers** (proposed amendment, 2026-12-23). An owner who runs a gateway with no
+dashboard can give a Bot its tools:
+
+| Method | Path | Phase | Purpose |
+|---|---|---|---|
+| GET | `/v1/crew/owner/bots/{slug}/mcp-servers` | 1b | List the servers the Bot's own agent file adds, each with its status |
+| GET | `/v1/crew/owner/bots/{slug}/mcp-servers/{server}` | 1b | Read one |
+| PUT | `/v1/crew/owner/bots/{slug}/mcp-servers/{server}` | 1b | Add one, or replace the whole of it |
+| DELETE | `/v1/crew/owner/bots/{slug}/mcp-servers/{server}` | 1b | Remove one |
+
+1. A server is a command this machine runs, or a URL. One an app brought (`app:server`) starts as the app
+   says: it can be read and removed here, not changed. Only the machine owner may call these routes,
+   because adding a command server lets it run a program here. An app, a teammate, the entry port and an
+   internal caller get 403 `owner_only`.
+2. A write carries the `revision` it read. When the file changed since, the answer is 409
+   `stale_revision` and nothing is written. A write that did not reach the disk is an error, never a
+   success. Every write is recorded in the audit log first, and is not made when that fails.
+3. No answer, error, log line, audit row or event carries the value of an environment variable or a
+   header. A read says for each name whether it is set and where it is kept. A replace keeps a stored
+   value with `{"keep": true}`; a header's value is not kept when the URL changes. Values are stored as
+   they are in the Bot's agent file. A credential in an argument or a URL cannot always be recognized, so
+   secrets belong in `env` and `headers`. Removing a server takes its values out of the file. A worker
+   session that already started with it keeps an owner-only launch record with them while its engine runs.
+4. Adding a server approves none of its tools: they ask as the Bot's approval mode says. When the
+   command, its arguments or the URL change, the approvals saved for its tools in the Bot's agent file
+   are removed. A `permissions` rule in that file that allows the server's tools by name is not edited:
+   adding or changing the server is then 409 `approval_rule_exists`. A wildcard approval, or one kept
+   outside that file, still covers the server.
+5. The servers reach the Bot's worker sessions, not the Bot's own chat, as in the dashboard. A
+   `POST /v1/responses` turn that names the Bot runs in the Bot's chat session, so it does not have them.
+   A running turn is not changed; its session takes the change when the turn ends.
+6. A status is `disabled` or `not_checked`. Values will be added, so a client treats one it does not know
+   as not known. `not_checked` does not mean the server works: no route here tries a server, so an
+   answer cannot say why one does not start.
+
+The feature `owner_bot_mcp_servers` of `GET /v1/crew/capabilities` says the routes are served; an app
+reads it as `false`.
 
 ### 9. Versioning and compatibility
 

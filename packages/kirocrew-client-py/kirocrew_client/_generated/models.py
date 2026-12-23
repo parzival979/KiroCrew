@@ -210,6 +210,10 @@ class Features(BaseModel):
     instance_events: bool | None = None
     mcp_tools: bool | None = None
     mid_turn_question: bool | None = None
+    owner_bot_mcp_servers: bool | None = None
+    """
+    Proposed amendment, 2026-12-23: whether /v1/crew/owner/bots/{slug}/mcp-servers is served. False to an app credential: only the machine owner may call it.
+    """
     tool_call_details: bool | None = None
     """
     Amendment, 2026-12-23, proposed: whether a tool call and an approval of a chat carry the fields the engine gave them (McpCallItemCrew, McpApprovalRequestItemCrew, the `crew` of an OwnerApproval) and the chat stream's Response its `crew.stop_reason`. False to an app credential: only the machine owner's routes give them.
@@ -1155,6 +1159,83 @@ class OwnerBotGoals(BaseModel):
     schedules: dict[str, Any]
     slug: str
     spend: dict[str, Any] | None = None
+
+
+class Env(BaseModel):
+    set: bool
+    """
+    Whether it has a value that is not empty.
+    """
+    stored_in: str
+    """
+    Known values: agent_file, vault. Open set: a later server may send others.
+    """
+
+
+class Headers(BaseModel):
+    set: bool
+    """
+    Whether it has a value that is not empty.
+    """
+    stored_in: str
+    """
+    Known values: agent_file, vault. Open set: a later server may send others.
+    """
+
+
+class OwnerBotMcpServerDeleted(BaseModel):
+    deleted: Literal[True]
+    name: str
+    object: Literal["crew.bot_mcp_server.deleted"]
+    revision: str
+
+
+class OwnerBotMcpServerStatus(BaseModel):
+    """
+    What is known about the server. No route tries it, so nothing here says that it works or why it does not start.
+    """
+
+    state: Annotated[str, Field(examples=["not_checked", "disabled"])]
+    """
+    Open enum: values will be added, and a client must treat one it does not know as not known. disabled: the Bot's file turns the server off. not_checked: nothing has checked the server; it does not mean the server works.
+    """
+
+
+class OwnerBotMcpServerValue(BaseModel):
+    """
+    Exactly one of value and keep.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    keep: Literal[True] | None = None
+    """
+    Keep the stored value.
+    """
+    value: str | None = None
+
+
+class OwnerBotMcpServerWrite(BaseModel):
+    """
+    Exactly one of command and url. args and env go with command, headers with url.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    args: list[str] | None = None
+    command: str | None = None
+    env: dict[str, OwnerBotMcpServerValue] | None = None
+    headers: dict[str, OwnerBotMcpServerValue] | None = None
+    revision: str
+    """
+    The revision the read answered.
+    """
+    url: str | None = None
+    """
+    http or https.
+    """
 
 
 class OwnerBotRegister(BaseModel):
@@ -2392,6 +2473,76 @@ class OwnerApprovalList(BaseModel):
     has_more: bool
     last_id: str | None = None
     object: Literal["list"]
+
+
+class OwnerBotMcpServer(BaseModel):
+    args: list[str] | None = None
+    """
+    Only on a command server.
+    """
+    command: str | None = None
+    """
+    Only on a command server.
+    """
+    env: dict[str, Env] | None = None
+    """
+    Only on a command server.
+    """
+    headers: dict[str, Headers] | None = None
+    """
+    Only on a URL server.
+    """
+    name: str
+    object: Literal["crew.bot_mcp_server"]
+    revision: str
+    """
+    The agent file's revision; a write sends it back.
+    """
+    status: OwnerBotMcpServerStatus
+    url: str | None = None
+    """
+    Only on a URL server.
+    """
+
+
+class OwnerBotMcpServerList(BaseModel):
+    data: list[OwnerBotMcpServer]
+    object: Literal["list"]
+    revision: str
+
+
+class OwnerBotMcpServerSaved(BaseModel):
+    args: list[str] | None = None
+    """
+    Only on a command server.
+    """
+    command: str | None = None
+    """
+    Only on a command server.
+    """
+    env: dict[str, Env] | None = None
+    """
+    Only on a command server.
+    """
+    gateway_restart_required: bool
+    """
+    true when the MCP gateway takes the change only after a restart.
+    """
+    headers: dict[str, Headers] | None = None
+    """
+    Only on a URL server.
+    """
+    name: str
+    object: Literal["crew.bot_mcp_server"]
+    revision: str
+    """
+    The agent file's revision; a write sends it back.
+    """
+    status: OwnerBotMcpServerStatus
+    url: str | None = None
+    """
+    Only on a URL server.
+    """
 
 
 class Quota(BaseModel):

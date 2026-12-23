@@ -363,6 +363,10 @@ export type Capabilities = {
         mcp_tools?: boolean;
         mid_turn_question?: boolean;
         /**
+         * Proposed amendment, 2026-12-23: whether /v1/crew/owner/bots/{slug}/mcp-servers is served. False to an app credential: only the machine owner may call it.
+         */
+        owner_bot_mcp_servers?: boolean;
+        /**
          * Amendment, 2026-12-23, proposed: whether a tool call and an approval of a chat carry the fields the engine gave them (McpCallItemCrew, McpApprovalRequestItemCrew, the `crew` of an OwnerApproval) and the chat stream's Response its `crew.stop_reason`. False to an app credential: only the machine owner's routes give them.
          */
         tool_call_details?: boolean;
@@ -1958,6 +1962,158 @@ export type OwnerBotGoals = {
     spend?: {
         [key: string]: unknown;
     } | null;
+};
+
+export type OwnerBotMcpServer = {
+    /**
+     * Only on a command server.
+     */
+    args?: Array<string>;
+    /**
+     * Only on a command server.
+     */
+    command?: string;
+    /**
+     * Only on a command server.
+     */
+    env?: {
+        [key: string]: {
+            /**
+             * Whether it has a value that is not empty.
+             */
+            set: boolean;
+            stored_in: 'agent_file' | 'vault';
+        };
+    };
+    /**
+     * Only on a URL server.
+     */
+    headers?: {
+        [key: string]: {
+            /**
+             * Whether it has a value that is not empty.
+             */
+            set: boolean;
+            stored_in: 'agent_file' | 'vault';
+        };
+    };
+    name: string;
+    object: 'crew.bot_mcp_server';
+    /**
+     * The agent file's revision; a write sends it back.
+     */
+    revision: string;
+    status: OwnerBotMcpServerStatus;
+    /**
+     * Only on a URL server.
+     */
+    url?: string;
+};
+
+export type OwnerBotMcpServerDeleted = {
+    deleted: true;
+    name: string;
+    object: 'crew.bot_mcp_server.deleted';
+    revision: string;
+};
+
+export type OwnerBotMcpServerList = {
+    data: Array<OwnerBotMcpServer>;
+    object: 'list';
+    revision: string;
+};
+
+export type OwnerBotMcpServerSaved = {
+    /**
+     * Only on a command server.
+     */
+    args?: Array<string>;
+    /**
+     * Only on a command server.
+     */
+    command?: string;
+    /**
+     * Only on a command server.
+     */
+    env?: {
+        [key: string]: {
+            /**
+             * Whether it has a value that is not empty.
+             */
+            set: boolean;
+            stored_in: 'agent_file' | 'vault';
+        };
+    };
+    /**
+     * true when the MCP gateway takes the change only after a restart.
+     */
+    gateway_restart_required: boolean;
+    /**
+     * Only on a URL server.
+     */
+    headers?: {
+        [key: string]: {
+            /**
+             * Whether it has a value that is not empty.
+             */
+            set: boolean;
+            stored_in: 'agent_file' | 'vault';
+        };
+    };
+    name: string;
+    object: 'crew.bot_mcp_server';
+    /**
+     * The agent file's revision; a write sends it back.
+     */
+    revision: string;
+    status: OwnerBotMcpServerStatus;
+    /**
+     * Only on a URL server.
+     */
+    url?: string;
+};
+
+/**
+ * What is known about the server. No route tries it, so nothing here says that it works or why it does not start.
+ */
+export type OwnerBotMcpServerStatus = {
+    /**
+     * Open enum: values will be added, and a client must treat one it does not know as not known. disabled: the Bot's file turns the server off. not_checked: nothing has checked the server; it does not mean the server works.
+     */
+    state: string;
+};
+
+/**
+ * Exactly one of value and keep.
+ */
+export type OwnerBotMcpServerValue = {
+    /**
+     * Keep the stored value.
+     */
+    keep?: true;
+    value?: string;
+};
+
+/**
+ * Exactly one of command and url. args and env go with command, headers with url.
+ */
+export type OwnerBotMcpServerWrite = {
+    args?: Array<string>;
+    command?: string;
+    env?: {
+        [key: string]: OwnerBotMcpServerValue;
+    };
+    headers?: {
+        [key: string]: OwnerBotMcpServerValue;
+    };
+    /**
+     * The revision the read answered.
+     */
+    revision: string;
+    /**
+     * http or https.
+     */
+    url?: string;
 };
 
 /**
@@ -6940,6 +7096,298 @@ export type UpdateOwnerBotGoalResponses = {
 };
 
 export type UpdateOwnerBotGoalResponse = UpdateOwnerBotGoalResponses[keyof UpdateOwnerBotGoalResponses];
+
+export type ListOwnerBotMcpServersData = {
+    body?: never;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+         */
+        slug: string;
+    };
+    query?: {
+        /**
+         * The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+         */
+        member?: string;
+    };
+    url: '/v1/crew/owner/bots/{slug}/mcp-servers';
+};
+
+export type ListOwnerBotMcpServersErrors = {
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found. For embed-credential endpoints: no quota headers.
+     */
+    404: Error;
+    /**
+     * 409: response_in_progress, approval_already_resolved. For embed-credential endpoints: no quota headers.
+     */
+    409: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type ListOwnerBotMcpServersError = ListOwnerBotMcpServersErrors[keyof ListOwnerBotMcpServersErrors];
+
+export type ListOwnerBotMcpServersResponses = {
+    /**
+     * The servers the Bot's file adds
+     */
+    200: OwnerBotMcpServerList;
+};
+
+export type ListOwnerBotMcpServersResponse = ListOwnerBotMcpServersResponses[keyof ListOwnerBotMcpServersResponses];
+
+export type DeleteOwnerBotMcpServerData = {
+    body?: never;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+         */
+        slug: string;
+        /**
+         * The MCP server's name. A new one is 1 to 128 letters, digits, '.', '_' or '-', starts with a letter or digit and holds no '..'.
+         */
+        server: string;
+    };
+    query: {
+        /**
+         * The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+         */
+        member?: string;
+        /**
+         * The revision the read answered.
+         */
+        revision: string;
+    };
+    url: '/v1/crew/owner/bots/{slug}/mcp-servers/{server}';
+};
+
+export type DeleteOwnerBotMcpServerErrors = {
+    /**
+     * 400: invalid_request, unsupported_parameter, unsupported_tool_type. For embed-credential endpoints: no quota headers.
+     */
+    400: Error;
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found. For embed-credential endpoints: no quota headers.
+     */
+    404: Error;
+    /**
+     * 409: response_in_progress, approval_already_resolved. For embed-credential endpoints: no quota headers.
+     */
+    409: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type DeleteOwnerBotMcpServerError = DeleteOwnerBotMcpServerErrors[keyof DeleteOwnerBotMcpServerErrors];
+
+export type DeleteOwnerBotMcpServerResponses = {
+    /**
+     * Removed
+     */
+    200: OwnerBotMcpServerDeleted;
+};
+
+export type DeleteOwnerBotMcpServerResponse = DeleteOwnerBotMcpServerResponses[keyof DeleteOwnerBotMcpServerResponses];
+
+export type GetOwnerBotMcpServerData = {
+    body?: never;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+         */
+        slug: string;
+        /**
+         * The MCP server's name. A new one is 1 to 128 letters, digits, '.', '_' or '-', starts with a letter or digit and holds no '..'.
+         */
+        server: string;
+    };
+    query?: {
+        /**
+         * The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+         */
+        member?: string;
+    };
+    url: '/v1/crew/owner/bots/{slug}/mcp-servers/{server}';
+};
+
+export type GetOwnerBotMcpServerErrors = {
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found. For embed-credential endpoints: no quota headers.
+     */
+    404: Error;
+    /**
+     * 409: response_in_progress, approval_already_resolved. For embed-credential endpoints: no quota headers.
+     */
+    409: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type GetOwnerBotMcpServerError = GetOwnerBotMcpServerErrors[keyof GetOwnerBotMcpServerErrors];
+
+export type GetOwnerBotMcpServerResponses = {
+    /**
+     * The server
+     */
+    200: OwnerBotMcpServer;
+};
+
+export type GetOwnerBotMcpServerResponse = GetOwnerBotMcpServerResponses[keyof GetOwnerBotMcpServerResponses];
+
+export type UpdateOwnerBotMcpServerData = {
+    body: OwnerBotMcpServerWrite;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * The Bot's slug, the slug field of its row in GET /v1/crew/owner/bots.
+         */
+        slug: string;
+        /**
+         * The MCP server's name. A new one is 1 to 128 letters, digits, '.', '_' or '-', starts with a letter or digit and holds no '..'.
+         */
+        server: string;
+    };
+    query?: {
+        /**
+         * The Bot's exact name, the name field of the same row. Needed only when several Bots share the slug (slugs are lossy).
+         */
+        member?: string;
+    };
+    url: '/v1/crew/owner/bots/{slug}/mcp-servers/{server}';
+};
+
+export type UpdateOwnerBotMcpServerErrors = {
+    /**
+     * 400: invalid_request, unsupported_parameter, unsupported_tool_type. For embed-credential endpoints: no quota headers.
+     */
+    400: Error;
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found. For embed-credential endpoints: no quota headers.
+     */
+    404: Error;
+    /**
+     * 409: response_in_progress, approval_already_resolved. For embed-credential endpoints: no quota headers.
+     */
+    409: Error;
+    /**
+     * 413: payload_too_large. For embed-credential endpoints: no quota headers.
+     */
+    413: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type UpdateOwnerBotMcpServerError = UpdateOwnerBotMcpServerErrors[keyof UpdateOwnerBotMcpServerErrors];
+
+export type UpdateOwnerBotMcpServerResponses = {
+    /**
+     * Replaced
+     */
+    200: OwnerBotMcpServerSaved;
+    /**
+     * Added
+     */
+    201: OwnerBotMcpServerSaved;
+};
+
+export type UpdateOwnerBotMcpServerResponse = UpdateOwnerBotMcpServerResponses[keyof UpdateOwnerBotMcpServerResponses];
 
 export type ListOwnerCardsData = {
     body?: never;
