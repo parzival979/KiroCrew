@@ -796,6 +796,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         SUBAGENT_HEALTH_PROMPT_KIND,
         SYNTHETIC_RECOVERY_KIND,
         TEXT_INJECTED_META_KEY,
+        TOOLS_WITHHELD_NOTICE_KIND,
         TRANSIENT_RETRY_KIND,
         USAGE_LIMIT_KIND,
         WORKFLOW_FOLLOWUP_KIND,
@@ -1010,6 +1011,9 @@ if TYPE_CHECKING:  # names it serves from outside the family, from their homes
     from kiro_crew.hooks import (  # noqa: F401
         _HOST_READ_ONLY_BUILTIN_TOOLS,
         safe_read_file,
+    )
+    from kiro_crew.imessage.plaintext import (  # noqa: F401
+        _grapheme_boundary,
     )
     from kiro_crew.memory_stores import (  # noqa: F401
         UnknownMemoryStore,
