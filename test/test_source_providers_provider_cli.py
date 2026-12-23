@@ -864,8 +864,12 @@ async def test_run_json_sandboxes_with_minimal_provider_environment(monkeypatch)
     assert spawn.call_args.kwargs["preexec_fn"] is None
     shim = spawn_shim_argv()
     assert shim, "POSIX hosts must have a shim available for this assertion"
-    assert spawn.call_args.args[: len(shim)] == shim
-    assert spawn.call_args.args[len(shim) :] == (
+    # The shim also carries its group-anchor flag, just before its last element.
+    args = spawn.call_args.args
+    assert args[: len(shim) - 1] == shim[:-1]
+    assert args[len(shim) - 1].startswith("--group-anchor-fd=")
+    assert args[len(shim) : len(shim) + 1] == shim[-1:]
+    assert args[len(shim) + 1 :] == (
         "/usr/bin/sandbox-launcher",
         "/usr/bin/gh",
         "api",
@@ -880,7 +884,7 @@ async def test_run_json_globally_bounds_provider_processes(monkeypatch) -> None:
     active = 0
     peak = 0
 
-    async def collect(_proc, _executable, max_output_bytes):
+    async def collect(_proc, _executable, max_output_bytes, _group_anchor=-1):
         nonlocal active, peak
         assert max_output_bytes == source._METADATA_OUTPUT_BYTES
         active += 1
@@ -1190,3 +1194,50 @@ async def test_terminate_process_reaps_via_communicate_not_wait(monkeypatch):
     assert proc.communicate_calls == 1
     assert proc.wait_calls == 0
     assert tree_kills and tree_kills[0][0] == proc.pid
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+@pytest.mark.asyncio
+async def test_a_cancelled_read_kills_the_child_an_exited_cli_left(tmp_path):
+    """A provider CLI that exits but leaves a child holding its pipes.
+
+    asyncio has reaped the CLI by the time the read is cancelled, so
+    ``kill_and_reap`` signals no group. The child is still in the CLI's group,
+    which the spawn shim's anchor keeps addressable, and is ended with the read.
+    """
+    import asyncio
+
+    from kiro_crew import platform_compat
+    from kiro_crew.dashboard.source_providers import runner
+    from kiro_crew.testing.wait import async_wait_until
+
+    def running(pid: int) -> bool:
+        # A killed child the host has not reaped yet is a zombie, not running.
+        return platform_compat.pid_exists(pid) and platform_compat.pid_is_zombie(pid) is False
+
+    pidfile = tmp_path / "child.pid"
+    sleeper = "import time; time.sleep(3600)"
+    cli = (
+        "import pathlib, subprocess, sys\n"
+        f"child = subprocess.Popen([sys.executable, '-I', '-S', '-c', {sleeper!r}])\n"
+        f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
+        "print('{}')\n"
+    )
+    argv = [sys.executable, "-I", "-S", "-c", cli]
+    proc, group_anchor = await runner._spawn_posix_provider(argv, dict(os.environ))
+    read = asyncio.create_task(runner._collect_process_output(proc, "gh", 1 << 20, group_anchor))
+    child = 0
+    try:
+        await async_wait_until(lambda: proc.returncode is not None)
+        child = int(pidfile.read_text())
+        read.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await read
+
+        await async_wait_until(lambda: not running(child), off_loop=True)
+    finally:
+        read.cancel()
+        await asyncio.gather(read, return_exceptions=True)
+        runner._release_group_anchor(group_anchor)
+        if child and running(child):
+            os.kill(child, platform_compat.SIGKILL)
