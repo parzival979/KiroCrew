@@ -58,6 +58,7 @@ from kiro_crew.browser_harness import (
     chromium_io_pipes,
     chromium_stderr,
     credentials,
+    desktop_session,
     discover,
 )
 from kiro_crew.browser_harness import governance as browse_governance
@@ -505,13 +506,19 @@ class HarnessSupervisor:
         :class:`BrowserUnavailable`; waits without deadline on the Allow sheet.
         """
         async with self._ensure_lock:
-            if self.connected and self._handle is not None:
-                if self._handle.daemon_link_lost:  # the daemon connected again
-                    self._handle.daemon_link_lost = False
+            live = self._handle if self.connected else None
+            # ``connected`` again after the await: the browser can close during it.
+            if live and not await self._outgrown(live) and self.connected:
+                if live.daemon_link_lost:  # the daemon connected again
+                    live.daemon_link_lost = False
                     self._set(CONNECTED, "")
-                return self._handle
+                return live
             await self._teardown()
             return await self._start()
+
+    async def _outgrown(self, live: HarnessHandle) -> bool:
+        now = lambda: self._choose(install.install_state(self.home))  # noqa: E731
+        return await desktop_session.outgrown(live, self._env(), now)
 
     def ensure_in_background(self) -> asyncio.Task[HarnessHandle]:
         """Start ``ensure()`` as a task the caller does not wait for (the HTTP routes)."""
@@ -1210,6 +1217,7 @@ class HarnessSupervisor:
         to_browser_r, to_browser_w = os.pipe()
         from_browser_r, from_browser_w = os.pipe()
         stderr_r, stderr_w = os.pipe()
+        windowed = _HEADLESS_ARG not in argv
         try:
             to_browser_r = _fd_at_or_above(to_browser_r, _FIRST_SAFE_FD)
             from_browser_w = _fd_at_or_above(from_browser_w, _FIRST_SAFE_FD)
@@ -1225,7 +1233,7 @@ class HarnessSupervisor:
             ]
             proc = await self._spawn(
                 sh_argv,
-                env=dict(self._env()),
+                env=await desktop_session.launch_env(self._env(), windowed),
                 pipes=False,
                 pass_fds=(to_browser_r, from_browser_w),
                 stderr=stderr_w,

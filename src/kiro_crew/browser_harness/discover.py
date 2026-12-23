@@ -8,7 +8,9 @@ with no display, a gateway reached from another machine, or a Chrome whose
 ``RemoteDebuggingAllowed`` policy is off. A snap-packaged Chromium is skipped because
 snap confinement breaks the debugging port.
 
-Every probe is a ``stat``, a directory listing or a policy-file read, never a launch.
+Every probe is a ``stat``, a directory listing or a policy-file read, never a launch of
+a browser. On Linux, a gateway whose environment names no display also asks the user's
+systemd manager for the desktop session (:mod:`.desktop_session`).
 A probe that cannot run answers "not found" rather than raising: the caller is a
 status line, and a wrong guess there costs one Settings click while an exception
 costs the page.
@@ -24,6 +26,8 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
+
+from kiro_crew.browser_harness import desktop_session
 
 BrowserKind = Literal["user_chrome", "edge", "kiro_chromium"]
 
@@ -81,10 +85,6 @@ _MAC_MANAGED_PLIST = "/Library/Managed Preferences/com.google.Chrome.plist"
 _WIN_POLICY_KEY = r"SOFTWARE\Policies\Google\Chrome"
 #: Edge reads the same policy under its own key; it rules out Edge, never Chrome.
 _WIN_EDGE_POLICY_KEY = r"SOFTWARE\Policies\Microsoft\Edge"
-
-#: The display variables a Linux desktop session carries. Absent both, there is no
-#: window to show a headed browser in.
-_DISPLAY_ENVS: tuple[str, ...] = ("DISPLAY", "WAYLAND_DISPLAY")
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ def _first_file(paths: list[Path]) -> Path | None:
 def _has_display(key: str, env: Mapping[str, str]) -> bool:
     if key != "linux":
         return True
-    return any(env.get(name, "").strip() for name in _DISPLAY_ENVS)
+    return desktop_session.names_display(desktop_session.with_session(env))
 
 
 def _policy_off(key: str) -> bool:
