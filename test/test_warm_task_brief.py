@@ -1525,6 +1525,26 @@ def _quiet_snapshot():
     )
 
 
+@pytest.mark.asyncio
+async def test_digest_includes_a_changed_question_beyond_the_display_cap():
+    state = _State()
+    slot = _Slot()
+    common = tuple(
+        {"kind": "question", "text": f"Question {n}", "options": [], "asked_at": ""}
+        for n in range(1, 4)
+    )
+    first = replace(_quiet_snapshot(), waiting=common + ({"kind": "question", "text": "First"},))
+    second = replace(_quiet_snapshot(), waiting=common + ({"kind": "question", "text": "Second"},))
+
+    first_post = await warm_task_brief._compose(state, slot, first, (), "en", 0.0)
+    second_post = await warm_task_brief._compose(state, slot, second, (), "en", 0.0)
+    assert first_post == second_post
+
+    first_digest = await warm_task_brief._facts_digest(state, slot, first, (), "en")
+    second_digest = await warm_task_brief._facts_digest(state, slot, second, (), "en")
+    assert first_digest != second_digest
+
+
 @pytest.mark.parametrize(
     ("result_meta", "quiet"),
     [
