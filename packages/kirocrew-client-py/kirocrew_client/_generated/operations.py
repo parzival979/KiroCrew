@@ -389,11 +389,31 @@ OPERATIONS: dict[str, Operation] = {
         "available",
         None,
     ),
+    "close_chat": Operation(
+        "closeChat",
+        "post_v1_crew_chats_chat_id_close",
+        "POST",
+        "/v1/crew/chats/{chat_id}/close",
+        "public",
+        "1b",
+        "available",
+        None,
+    ),
     "list_chat_items": Operation(
         "listChatItems",
         "get_v1_crew_chats_chat_id_items",
         "GET",
         "/v1/crew/chats/{chat_id}/items",
+        "public",
+        "1b",
+        "available",
+        None,
+    ),
+    "reopen_chat": Operation(
+        "reopenChat",
+        "post_v1_crew_chats_chat_id_reopen",
+        "POST",
+        "/v1/crew/chats/{chat_id}/reopen",
         "public",
         "1b",
         "available",
@@ -2180,6 +2200,40 @@ def create_chat(
     return result
 
 
+def close_chat(
+    t: Transport,
+    chat_id: str,
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+) -> m.ChatClosed:
+    """Close one of the user's chats
+
+    Amendment, 2026-12-23, proposed: (1) The machine owner closes an open chat the way the dashboard's close button does. The conversation moves to the chat history. Nothing is deleted, and this API has no route that deletes a chat. (2) A turn that runs in the chat is cancelled, and its stream ends with response.incomplete and status cancelled. A cron job's run in the job's chat belongs to the scheduler and goes on: its stream ends with response.incomplete and status incomplete. (3) Closing a chat that manages workers, a Crew Mode conductor or a Bot's own chat, also closes the workers it still manages: closed_workers names them, and failed_workers those that stayed open. (4) Closing a closed chat is 200 with already_closed true. (5) The chat id stays the same for a reopen, also after a gateway restart: keep it, since no route lists the closed chats. (6) A chat that was never saved, such as one opened in the dashboard and never used, leaves no history: once closed, its id is 404 not_found. (7) 503 instance_unavailable says in its message whether the chat is still open. The request has no body.
+    """
+    result: m.ChatClosed = t.call(
+        "POST",
+        "/v1/crew/chats/{chat_id}/close",
+        path_params={"chat_id": chat_id},
+        query={},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.ChatClosed},
+        errors={
+            401: m.Error,
+            403: m.Error,
+            404: m.Error,
+            409: m.Error,
+            429: m.Error,
+            500: m.Error,
+            503: m.Error,
+        },
+    )
+    return result
+
+
 def list_chat_items(
     t: Transport,
     chat_id: str,
@@ -2206,6 +2260,40 @@ def list_chat_items(
         ok={200: m.ChatItemList},
         errors={
             400: m.Error,
+            401: m.Error,
+            403: m.Error,
+            404: m.Error,
+            409: m.Error,
+            429: m.Error,
+            500: m.Error,
+            503: m.Error,
+        },
+    )
+    return result
+
+
+def reopen_chat(
+    t: Transport,
+    chat_id: str,
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+) -> m.ChatReopened:
+    """Open one of the user's closed chats again
+
+    Amendment, 2026-12-23, proposed: (1) The machine owner opens a closed chat again with its history, as the dashboard does from its older sessions. (2) The chat id is the one it had before the close. (3) Reopening an open chat is 200 with already_open true. (4) When the history is gone, the id is 404 not_found, the same answer as an id nobody made; no empty chat is made. (5) Workers that closed with a chat stay closed: each is reopened by its own id. The request has no body.
+    """
+    result: m.ChatReopened = t.call(
+        "POST",
+        "/v1/crew/chats/{chat_id}/reopen",
+        path_params={"chat_id": chat_id},
+        query={},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.ChatReopened},
+        errors={
             401: m.Error,
             403: m.Error,
             404: m.Error,

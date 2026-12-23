@@ -1617,6 +1617,7 @@ async def _resume_slot_from_history_noted(
         from kiro_crew.dashboard.slot_persistence.restore_inputs import (
             is_cron_link,
             is_task_review_link,
+            marks_channel,
         )
 
         own_link = getattr(slot, "linked_session_key", "") or ""
@@ -1624,7 +1625,7 @@ async def _resume_slot_from_history_noted(
         # request, not from the line, so the mark is what keeps that chat off the chat list.
         review_tab = is_task_review_link(own_link) and not post_read_meta.get("app")
         unattended_tab = is_cron_link(own_link) or review_tab
-        if not unattended_tab and (fresh_link or post_read_meta.get("channel_origin")):
+        if not unattended_tab and marks_channel(post_read_meta, slot.key, fresh_link):
             slot.channel_origin = True
     except BaseException:
         state.end_slot_construction(slot.key)

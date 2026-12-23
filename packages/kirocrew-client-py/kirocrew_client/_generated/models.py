@@ -197,6 +197,10 @@ class Features(BaseModel):
     }
     approvals: bool | None = None
     background: bool | None = None
+    chat_close: bool | None = None
+    """
+    Amendment, 2026-12-23, proposed: whether a chat can be closed and reopened (POST /v1/crew/chats/{chat_id}/close and /reopen). False to an app credential: only the machine owner can.
+    """
     chat_create: bool | None = None
     """
     Whether POST /v1/crew/chats, for the machine owner, can be used. It is false while Shared Crew is on, to an app credential, and to a caller the gateway cannot tell is the machine owner, whose create is 403 owner_only (amendment, 2026-12-23, proposed).
@@ -227,6 +231,30 @@ class Limits(BaseModel):
     """
 
 
+class ChatClosed(BaseModel):
+    """
+    What a close did. Amendment, 2026-12-23, proposed.
+    """
+
+    already_closed: bool
+    """
+    True when the chat was closed before this request, which then changed nothing.
+    """
+    closed_workers: list[str]
+    """
+    The ids of the workers that closed with the chat. A worker the chat list does not show closes too and is not named.
+    """
+    failed_workers: list[str]
+    """
+    The ids of the workers that could not be closed. Each is still open; close it by its own id.
+    """
+    id: Annotated[str, Field(pattern="^chat_[0-9a-f]{32}$")]
+    """
+    The chat's id. It stays the same while the chat is closed and once it is reopened.
+    """
+    object: Literal["chat.closed"]
+
+
 class ChatInstance(BaseModel):
     display_name: str | None
     """
@@ -240,6 +268,22 @@ class ChatInstance(BaseModel):
     """
     An open set: ok (read), unreachable, not_connected, peer_too_old. Only ok is sent yet.
     """
+
+
+class ChatReopened(BaseModel):
+    """
+    What a reopen did. Amendment, 2026-12-23, proposed.
+    """
+
+    already_open: bool
+    """
+    True when the chat was open before this request, which then changed nothing.
+    """
+    id: Annotated[str, Field(pattern="^chat_[0-9a-f]{32}$")]
+    """
+    The chat's id, the one it had before it was closed.
+    """
+    object: Literal["chat.reopened"]
 
 
 class Author(BaseModel):
@@ -1768,7 +1812,7 @@ class ChatSummary(BaseModel):
     """
     id: Annotated[str, Field(pattern="^chat_[0-9a-f]{32}$")]
     """
-    Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. Only the chat list, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it.
+    Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. It stays the same when the chat is closed and reopened. Only the chat list, the paths under /v1/crew/chats/{chat_id}, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it.
     """
     instance: str
     """

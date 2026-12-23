@@ -604,6 +604,18 @@ Type: `mentions`, `all`.
 | `member` | string | yes |  |
 | `status` | `started`, `queued`, `coalesced`, `deferred`, `paused`, `rate_limited`, `waiting_for_person` | yes |  |
 
+## ChatClosed
+
+What a close did. Amendment, 2026-12-23, proposed.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `object` | `chat.closed` | yes |  |
+| `id` | string | yes | The chat's id. It stays the same while the chat is closed and once it is reopened. |
+| `already_closed` | boolean | yes | True when the chat was closed before this request, which then changed nothing. |
+| `closed_workers` | array of string | yes | The ids of the workers that closed with the chat. A worker the chat list does not show closes too and is not named. |
+| `failed_workers` | array of string | yes | The ids of the workers that could not be closed. Each is still open; close it by its own id. |
+
 ## ChatInstance
 
 | Field | Type | Required | Description |
@@ -637,13 +649,23 @@ The filtered list, newest first by default. first_id and last_id name the first 
 | `has_more` | boolean | yes |  |
 | `instances` | array of [ChatInstance](schemas.md#chatinstance) | yes |  |
 
+## ChatReopened
+
+What a reopen did. Amendment, 2026-12-23, proposed.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `object` | `chat.reopened` | yes |  |
+| `id` | string | yes | The chat's id, the one it had before it was closed. |
+| `already_open` | boolean | yes | True when the chat was open before this request, which then changed nothing. |
+
 ## ChatSummary
 
 One of the user's chats, metadata only: never a message, a preview, an option, a tool's label or input, a path or a file (amendment, 2026-12-06, proposed).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | string | yes | Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. Only the chat list, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it. |
+| `id` | string | yes | Opaque and the same for every caller and every grant, across restarts. It does not reverse to the gateway's own key for the chat. It stays the same when the chat is closed and reopened. Only the chat list, the paths under /v1/crew/chats/{chat_id}, the chat events of the instance stream and the `chat` parameter of GET /v1/crew/events accept it. |
 | `object` | `chat` | yes |  |
 | `instance` | string | yes | The Kiro Crew the chat runs on, as GET /v1/crew/info names it, an id from the list's instances. |
 | `title` | string or null | yes | Redacted, then cut to 80 characters. Written from the chat's first messages, so it can repeat a path, a name or an identifier from them. Null while the grant's chat_titles is off, and for a chat with no title yet. |

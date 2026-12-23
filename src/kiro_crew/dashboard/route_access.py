@@ -816,6 +816,11 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("GET", crew_api_chat_names.PATH + "/{chat_id}/stream"): RouteAccess(
         "crew_api.chats.stream.read", PREVIEW
     ),
+    # Close one of those chats, with the workers it manages, and open a closed one again
+    # (crew_api_chat_close), through the dashboard's own close and reopen: the machine
+    # owner only, never an app credential. Contract test: test_crew_api_chat_close.py.
+    ("POST", crew_api_chat_names.CLOSE_PATH): RouteAccess("crew_api.chats.close", PREVIEW),
+    ("POST", crew_api_chat_names.REOPEN_PATH): RouteAccess("crew_api.chats.reopen", PREVIEW),
     # One Bot's goals and its saved reports (crew_api_bot_goals), behind the same two
     # checks as the Bot list: a verified app credential reads a Bot of its grant, the
     # machine owner any Bot. Contract test: test_crew_api_bot_goals.py.

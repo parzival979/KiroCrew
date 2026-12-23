@@ -1254,6 +1254,10 @@ components:
               description: Whether POST /v1/crew/chats, for the machine owner, can be used. It is false while Shared
                 Crew is on, to an app credential, and to a caller the gateway cannot tell is the machine owner, whose
                 create is 403 owner_only (amendment, 2026-12-23, proposed).
+            chat_close:
+              type: boolean
+              description: 'Amendment, 2026-12-23, proposed: whether a chat can be closed and reopened
+                (POST /v1/crew/chats/{chat_id}/close and /reopen). False to an app credential: only the machine owner can.'
         agents:
           type: object
           additionalProperties:
@@ -1949,8 +1953,9 @@ components:
           type: string
           pattern: ^chat_[0-9a-f]{32}$
           description: Opaque and the same for every caller and every grant, across restarts. It does not reverse
-            to the gateway's own key for the chat. Only the chat list, the chat events of the instance stream
-            and the `chat` parameter of GET /v1/crew/events accept it.
+            to the gateway's own key for the chat. It stays the same when the chat is closed and
+            reopened. Only the chat list, the paths under /v1/crew/chats/{chat_id}, the chat events of
+            the instance stream and the `chat` parameter of GET /v1/crew/events accept it.
         object:
           const: chat
         instance:
@@ -2011,6 +2016,55 @@ components:
           - agent
           - null
           description: Who wrote the newest message of the chat's conversation; null before either did.
+    ChatClosed:
+      type: object
+      additionalProperties: false
+      required:
+      - object
+      - id
+      - already_closed
+      - closed_workers
+      - failed_workers
+      description: 'What a close did. Amendment, 2026-12-23, proposed.'
+      properties:
+        object:
+          const: chat.closed
+        id:
+          type: string
+          pattern: ^chat_[0-9a-f]{32}$
+          description: The chat's id. It stays the same while the chat is closed and once it is reopened.
+        already_closed:
+          type: boolean
+          description: True when the chat was closed before this request, which then changed nothing.
+        closed_workers:
+          type: array
+          items:
+            type: string
+          description: The ids of the workers that closed with the chat. A worker the chat list does not show
+            closes too and is not named.
+        failed_workers:
+          type: array
+          items:
+            type: string
+          description: The ids of the workers that could not be closed. Each is still open; close it by its own id.
+    ChatReopened:
+      type: object
+      additionalProperties: false
+      required:
+      - object
+      - id
+      - already_open
+      description: 'What a reopen did. Amendment, 2026-12-23, proposed.'
+      properties:
+        object:
+          const: chat.reopened
+        id:
+          type: string
+          pattern: ^chat_[0-9a-f]{32}$
+          description: The chat's id, the one it had before it was closed.
+        already_open:
+          type: boolean
+          description: True when the chat was open before this request, which then changed nothing.
     ChatInstance:
       type: object
       required:

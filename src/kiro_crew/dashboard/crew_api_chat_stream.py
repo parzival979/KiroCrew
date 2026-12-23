@@ -285,6 +285,8 @@ class _Turn:
     data_size: int = 0
     #: The engine's own word for why the turn ended, redacted, else ``None``.
     stop_reason: str | None = None
+    #: How often its readers were let go while the turn runs on (:meth:`let_go`).
+    let_goes: int = 0
 
     def add(self, kind: str, text: Any = "", size: int | None = None) -> None:
         cost = (len(text) or 1) if size is None else size
@@ -310,6 +312,12 @@ class _Turn:
             if kind == _ASK and not (self.watched and ask.task is not None and not ask.task.done()):
                 ask.settle(None, wake=False)
         self.result = result
+        self._wake()
+
+    def let_go(self) -> None:
+        """End the streams that follow it now, as ``incomplete``. The turn runs on, and so
+        does this record: a stream opened later has all of it."""
+        self.let_goes += 1
         self._wake()
 
     def _wake(self) -> None:

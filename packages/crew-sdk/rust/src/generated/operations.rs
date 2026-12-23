@@ -64,7 +64,9 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { name: "get_capabilities", id: "getCapabilities", spec_id: "get_v1_crew_capabilities", method: "GET", path: "/v1/crew/capabilities", tier: "public", phase: "1a", status: "available", stream_event: None },
     Operation { name: "list_chats", id: "listChats", spec_id: "get_v1_crew_chats", method: "GET", path: "/v1/crew/chats", tier: "public", phase: "1b", status: "available", stream_event: None },
     Operation { name: "create_chat", id: "createChat", spec_id: "post_v1_crew_chats", method: "POST", path: "/v1/crew/chats", tier: "public", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "close_chat", id: "closeChat", spec_id: "post_v1_crew_chats_chat_id_close", method: "POST", path: "/v1/crew/chats/{chat_id}/close", tier: "public", phase: "1b", status: "available", stream_event: None },
     Operation { name: "list_chat_items", id: "listChatItems", spec_id: "get_v1_crew_chats_chat_id_items", method: "GET", path: "/v1/crew/chats/{chat_id}/items", tier: "public", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "reopen_chat", id: "reopenChat", spec_id: "post_v1_crew_chats_chat_id_reopen", method: "POST", path: "/v1/crew/chats/{chat_id}/reopen", tier: "public", phase: "1b", status: "available", stream_event: None },
     Operation { name: "get_chat_stream", id: "getChatStream", spec_id: "get_v1_crew_chats_chat_id_stream", method: "GET", path: "/v1/crew/chats/{chat_id}/stream", tier: "public", phase: "1b", status: "available", stream_event: Some("ResponseStreamEvent") },
     Operation { name: "list_events", id: "listEvents", spec_id: "get_v1_crew_events", method: "GET", path: "/v1/crew/events", tier: "public", phase: "1a", status: "available", stream_event: Some("Event") },
     Operation { name: "run_github_command", id: "runGithubCommand", spec_id: "post_v1_crew_github_commands_command_id", method: "POST", path: "/v1/crew/github/commands/{command_id}", tier: "public", phase: "1b", status: "available", stream_event: None },
@@ -919,6 +921,25 @@ pub async fn create_chat(crew: &Crew, params: &CreateChatParams) -> Result<types
     crew.send(call, expect).await?.json().await
 }
 
+/// The optional parameters of [`close_chat`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CloseChatParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+}
+
+/// Close one of the user's chats
+///
+/// `POST /v1/crew/chats/{chat_id}/close`.
+///
+/// Amendment, 2026-12-23, proposed: (1) The machine owner closes an open chat the way the dashboard's close button does. The conversation moves to the chat history. Nothing is deleted, and this API has no route that deletes a chat. (2) A turn that runs in the chat is cancelled, and its stream ends with response.incomplete and status cancelled. A cron job's run in the job's chat belongs to the scheduler and goes on: its stream ends with response.incomplete and status incomplete. (3) Closing a chat that manages workers, a Crew Mode conductor or a Bot's own chat, also closes the workers it still manages: closed_workers names them, and failed_workers those that stayed open. (4) Closing a closed chat is 200 with already_closed true. (5) The chat id stays the same for a reopen, also after a gateway restart: keep it, since no route lists the closed chats. (6) A chat that was never saved, such as one opened in the dashboard and never used, leaves no history: once closed, its id is 404 not_found. (7) 503 instance_unavailable says in its message whether the chat is still open. The request has no body.
+pub async fn close_chat(crew: &Crew, chat_id: &str, params: &CloseChatParams) -> Result<types::ChatClosed, Error> {
+    let mut call = Call::new("POST", "/v1/crew/chats/{chat_id}/close", vec![("chat_id", chat_id.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
 /// The optional parameters of [`list_chat_items`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ListChatItemsParams {
@@ -943,6 +964,25 @@ pub async fn list_chat_items(crew: &Crew, chat_id: &str, params: &ListChatItemsP
     if let Some(one) = &params.after { call.query.push(("after", one.to_string())); }
     if let Some(one) = &params.limit { call.query.push(("limit", one.to_string())); }
     if let Some(one) = &params.order { call.query.push(("order", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`reopen_chat`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReopenChatParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+}
+
+/// Open one of the user's closed chats again
+///
+/// `POST /v1/crew/chats/{chat_id}/reopen`.
+///
+/// Amendment, 2026-12-23, proposed: (1) The machine owner opens a closed chat again with its history, as the dashboard does from its older sessions. (2) The chat id is the one it had before the close. (3) Reopening an open chat is 200 with already_open true. (4) When the history is gone, the id is 404 not_found, the same answer as an id nobody made; no empty chat is made. (5) Workers that closed with a chat stay closed: each is reopened by its own id. The request has no body.
+pub async fn reopen_chat(crew: &Crew, chat_id: &str, params: &ReopenChatParams) -> Result<types::ChatReopened, Error> {
+    let mut call = Call::new("POST", "/v1/crew/chats/{chat_id}/reopen", vec![("chat_id", chat_id.to_string())], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
     let expect = Expect::Json(&[200]);
     crew.send(call, expect).await?.json().await
 }

@@ -360,6 +360,9 @@ def test_running_and_turn_running_slot_readers_are_enumerated() -> None:
                 ("chat_slack.py", "drain_slack_backfill"),
                 # A Bot's home channel row says whether its own chat runs a turn now.
                 ("crew_api_bot_messaging.py", "_working"),
+                # A close tells the chat's own turn, which it cancels, from the scheduler's
+                # run in a job's tab, which goes on.
+                ("crew_api_chat_close.py", "_run_elsewhere"),
                 # The gateway's Connect card is raised for the refused tool call of
                 # the turn executing now, the same admission as the guide caller's.
                 ("connect_card_raise.py", "dashboard_user_turn_slot"),

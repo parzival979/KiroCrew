@@ -148,6 +148,7 @@ async def _serve(
     resp = crew_api_event_sse.stream_response(request)
     clock = crew_api_event_sse.clock
     builder = _Builder(record, chat)
+    let_goes = record.let_goes
     checked_at = clock()
 
     async def still_valid() -> bool:
@@ -167,9 +168,10 @@ async def _serve(
             taken, used = builder.take(record.parts[sent:])
             sent += used
             events += taken
-            ended = record.result is not None and sent == len(record.parts)
+            result = record.result or ("incomplete" if record.let_goes != let_goes else None)
+            ended = result is not None and sent == len(record.parts)
             if ended:
-                events += builder.end(record.result)  # type: ignore[arg-type]
+                events += builder.end(result)  # type: ignore[arg-type]
             frames = [
                 encode(event)
                 for event in events
