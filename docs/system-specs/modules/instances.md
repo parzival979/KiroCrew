@@ -3208,7 +3208,10 @@ to anything once there is no ceiling, so the raw stream and the decompression
 both re-read the volume's free space every `_DISK_CHECK_EVERY_CHUNKS` chunks
 (4 MiB) and stop once it is down to `_DISK_HEADROOM_BYTES` (1 GiB), answering
 `507 transfer_disk_full`; nothing is imported and the temp files are removed. A
-volume whose free space cannot be read is not gated. The temp files are created
+volume whose free space cannot be read is not gated. A write the kernel refuses
+for lack of room (`ENOSPC`, `EDQUOT` from a disk quota, `EFBIG` from a file-size
+limit), which the headroom check cannot see, answers the same `507`
+(`_is_disk_full`); any other write error keeps the body's own code. The temp files are created
 in a worker (`_new_import_temp`), never on the loop.
 
 **The parse is admitted by memory, and waits rather than refuses.** With no size
@@ -4827,7 +4830,7 @@ for the turn's duration, as `_turn_owner_sent` on the slot (`slot_ladder`):
   result on the successor's own `_run_chat` call;
 - **adopted at every turn's outermost entry** (`turn_entry`): the call's value is
   read into `_turn_owner_sent` only when the opener is also user-sent, so a dispatch
-  that declares nothing (`openai_compat`, the spec-builder runtime, a loop wake, a
+  that declares nothing (the spec-builder runtime, a loop wake, a
   cron) starts from False and nothing an earlier dispatch or turn left on the slot is
   ever read; and **cleared on every turn exit** (`queue_cycle`), the
   handed-off depth-1 exit of a `/prompts get` expansion included, which the other
@@ -4853,9 +4856,10 @@ for the turn's duration, as `_turn_owner_sent` on the slot (`slot_ladder`):
   drops it.
 
 The arm's absence is a refusal, not an admission: a slot double from before the field
-existed reads as not-owner. `openai_compat` and the spec-builder runtime dispatch
-user-origin turns without declaring, so their turns consume a False declaration and
-cannot `crew=` read; that is the fail direction, and neither is the dashboard composer.
+existed reads as not-owner. The spec-builder runtime dispatches user-origin turns
+without declaring, so its turns consume a False declaration and cannot `crew=` read; that
+is the fail direction. The machine owner's own request on the OpenAI-compatible route, the
+Crew API and Continue declares.
 
 `crew` is a **query param** (not a `{id}` path segment) so the
 paths stay static and match the strict prefix set cleanly; the handler resolves
