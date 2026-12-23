@@ -102,6 +102,8 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { name: "update_owner_grant", id: "updateOwnerGrant", spec_id: "patch_v1_crew_owner_grants_grant_id", method: "PATCH", path: "/v1/crew/owner/grants/{grant_id}", tier: "owner", phase: "2", status: "available", stream_event: None },
     Operation { name: "revoke_owner_grant", id: "revokeOwnerGrant", spec_id: "delete_v1_crew_owner_grants_grant_id", method: "DELETE", path: "/v1/crew/owner/grants/{grant_id}", tier: "owner", phase: "1a", status: "available", stream_event: None },
     Operation { name: "resume_owner_grant", id: "resumeOwnerGrant", spec_id: "post_v1_crew_owner_grants_grant_id_resume", method: "POST", path: "/v1/crew/owner/grants/{grant_id}/resume", tier: "owner", phase: "2", status: "available", stream_event: None },
+    Operation { name: "get_owner_settings", id: "getOwnerSettings", spec_id: "get_v1_crew_owner_settings", method: "GET", path: "/v1/crew/owner/settings", tier: "owner", phase: "1b", status: "available", stream_event: None },
+    Operation { name: "update_owner_settings", id: "updateOwnerSettings", spec_id: "patch_v1_crew_owner_settings", method: "PATCH", path: "/v1/crew/owner/settings", tier: "owner", phase: "1b", status: "available", stream_event: None },
     Operation { name: "list_schedules", id: "listSchedules", spec_id: "get_v1_crew_schedules", method: "GET", path: "/v1/crew/schedules", tier: "public", phase: "2", status: "available", stream_event: None },
     Operation { name: "create_schedule", id: "createSchedule", spec_id: "post_v1_crew_schedules", method: "POST", path: "/v1/crew/schedules", tier: "public", phase: "2", status: "available", stream_event: None },
     Operation { name: "update_schedule", id: "updateSchedule", spec_id: "patch_v1_crew_schedules_schedule_id", method: "PATCH", path: "/v1/crew/schedules/{schedule_id}", tier: "public", phase: "2", status: "available", stream_event: None },
@@ -1784,6 +1786,45 @@ pub struct ResumeOwnerGrantParams {
 pub async fn resume_owner_grant(crew: &Crew, grant_id: &str, params: &ResumeOwnerGrantParams) -> Result<types::Grant, Error> {
     let mut call = Call::new("POST", "/v1/crew/owner/grants/{grant_id}/resume", vec![("grant_id", grant_id.to_string())], &[Auth::Bearer]);
     if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`get_owner_settings`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GetOwnerSettingsParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+}
+
+/// Read the gateway-wide settings on a fixed list
+///
+/// `GET /v1/crew/owner/settings`.
+///
+/// Proposed amendment, 2026-12-23. An owner whose gateway has no dashboard reads these settings and no others: agent.model, agent.fallback_model, agent.acp_backend, agent.max_subagents, cron.max_workers, agent.log_level and timezone. Each has the value the gateway reads (value), what config.json stores (saved), its default, where the value comes from (source) and when a change takes effect. No other setting is named or returned. An unreadable config.json is 500 config_unreadable. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+pub async fn get_owner_settings(crew: &Crew, params: &GetOwnerSettingsParams) -> Result<types::OwnerSettings, Error> {
+    let mut call = Call::new("GET", "/v1/crew/owner/settings", vec![], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    let expect = Expect::Json(&[200]);
+    crew.send(call, expect).await?.json().await
+}
+
+/// The optional parameters of [`update_owner_settings`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UpdateOwnerSettingsParams {
+    /// A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+    pub x_request_id: Option<String>,
+}
+
+/// Change one or more of those settings in one write
+///
+/// `PATCH /v1/crew/owner/settings`.
+///
+/// Proposed amendment, 2026-12-23. Send the version of the last read and the settings to change. All of them are saved in one write, or none is. A setting that is not on the list is 400 setting_not_available and its value is never returned; param names it. Each value passes the checks the dashboard makes for the same setting, else 400 invalid_request. A value this machine's policy does not allow, or a setting this build fixes, is 403 locked_by_policy. An unreadable file is 500 config_unreadable and a failed save 500 config_write_failed. After any of these, and after a 409, nothing is saved, unless the message says the settings were saved. Two errors can say so: 503 setup_marker_write_failed, when the record that first setup is complete was not written, and 500 config_unreadable, when another program broke the file before it was read back. An open chat keeps its harness and its model; a new chat uses the new ones, and so does the next turn of a POST /v1/responses conversation, since each of its turns starts a new engine session. A setting that needs a restart is saved and answered with restart_pending true; the gateway does not restart by itself. Each changed setting is recorded in the SEL before the save and again after it, with the caller and the value before and after, and a refused change writes one row with the reason; when the log cannot be written, the answer is 503 audit_unavailable and nothing is saved. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only, before the body is read.
+pub async fn update_owner_settings(crew: &Crew, body: &types::OwnerSettingsUpdate, params: &UpdateOwnerSettingsParams) -> Result<types::OwnerSettings, Error> {
+    let mut call = Call::new("PATCH", "/v1/crew/owner/settings", vec![], &[Auth::Bearer]);
+    if let Some(one) = &params.x_request_id { call.headers.push(("X-Request-Id", one.to_string())); }
+    call.body = Body::Json(serde_json::to_value(body).map_err(Error::Encode)?);
     let expect = Expect::Json(&[200]);
     crew.send(call, expect).await?.json().await
 }

@@ -601,6 +601,7 @@ concurrency or wake limit was hit).
 | 400 | `invalid_request_error` | `invalid_request` | Malformed field |
 | 400 | `invalid_request_error` | `unsupported_parameter`, `unsupported_tool_type` | A refused field or tool type |
 | 400 | `invalid_request_error` | `invalid_scope` | Owner tier only: the `scopes` of an approval on `POST /v1/crew/owner/grant-requests/{request_id}/decision` are empty, repeat a scope, or name a scope the app did not ask for |
+| 400 | `invalid_request_error` | `setting_not_available` | Owner tier only, proposed amendment, 2026-12-23: a key sent to `PATCH /v1/crew/owner/settings` is not on the list; `param` names it and nothing is saved |
 | 401 | `authentication_error` | `invalid_token` | Missing credential, or a bad signature or expiry. Refresh the token and retry once |
 | 401 | `authentication_error` | `token_revoked`, `third_party_disabled` | The grant was revoked, or the user turned off third-party access |
 | 401 | `authentication_error` | `stale_session_reauth` | Owner tier only: this first-party session signed in before an owner was configured; sign in again |
@@ -621,7 +622,8 @@ concurrency or wake limit was hit).
 | 403 | `permission_error` | `file_storage_full` | Proposed, 2026-12-16: on `POST /v1/files`, the grant's files hold 512 MiB, the ceiling of one dashboard upload, each file counting at least 64 KiB. A delete makes room. Not 429: waiting does not help |
 | 403 | `permission_error` | `channel_limit_reached` | Planned, proposed amendment, 2026-12-16: on `POST /v1/crew/channels`, the app's grant keeps 1,000 channels it created. Not 429: waiting does not help |
 | 403 | `permission_error` | `not_bound` | Planned, proposed amendment, 2026-12-16: a worker reported on a work-ledger item it is not bound to |
-| 403 | `permission_error` | `lts_gate_closed` | Proposed, 2026-12-19: on `/v1/crew/owner/cards` and `/v1/crew/owner/cards/{card_id}/decision` (proposed, 2026-12-23: and on every route under `/v1/crew/chats`), an LTS build whose Kiro sign-in was lost while it runs refuses every route but sign-in until the owner signs in again |
+| 403 | `permission_error` | `lts_gate_closed` | Proposed, 2026-12-19: on `/v1/crew/owner/cards` and `/v1/crew/owner/cards/{card_id}/decision` (proposed, 2026-12-23: and on every route under `/v1/crew/chats`, and on `/v1/crew/owner/settings`), an LTS build whose Kiro sign-in was lost while it runs refuses every route but sign-in until the owner signs in again |
+| 403 | `permission_error` | `locked_by_policy` | Owner tier only, proposed amendment, 2026-12-23: on `PATCH /v1/crew/owner/settings`, this machine's policy does not allow the value, or this build fixes the setting; nothing is saved |
 | 403 | `permission_error` | `origin_not_allowed` | Proposed, 2026-12-23: on `POST /v1/crew/chats` and `POST /v1/crew/chats/{chat_id}/messages`, the `Host` header, or the `Origin` of a request that a bearer token alone does not carry, is not one this Kiro Crew serves. On the web address of an app or of a relayed Crew, and for a request the HTTP server itself refuses, the answer is not this error object |
 | 404 | `not_found_error` | `not_found`, `model_not_found` | Missing, or the caller may not know it exists |
 | 404 | `not_found_error` | `idempotency_result_gone` | Proposed, 2026-12-03: the first result of this `Idempotency-Key` is no longer kept; it is not run again |
@@ -629,7 +631,10 @@ concurrency or wake limit was hit).
 | 409 | `conflict_error` | `response_in_progress` | The conversation already has a turn running |
 | 409 | `conflict_error` | `schedule_running` | Proposed, 2026-12-16: on `POST /v1/crew/schedules/{schedule_id}/run`, a run of the schedule has not ended yet |
 | 409 | `conflict_error` | `approval_already_resolved` | Someone answered first; the body's `final` carries the result |
-| 409 | `conflict_error` | `changed_since_preview`, `changed_since_apply`, `stale_revision`, `card_busy`, `file_pending_review`, `undo_incomplete` | Proposed, 2026-12-18: on `POST /v1/crew/owner/cards/{card_id}/decision`, what the card changes is no longer what it showed (nothing was written), what it wrote was changed afterwards (its undo is refused), the card was revised after the revision sent, another step of it is running, a step's write waits on a settings-file edit the owner has not reviewed, or an undo ran but what it removes is still there |
+| 409 | `conflict_error` | `changed_since_preview`, `changed_since_apply`, `stale_revision`, `card_busy`, `file_pending_review`, `undo_incomplete` | Proposed, 2026-12-18: on `POST /v1/crew/owner/cards/{card_id}/decision`, what the card changes is no longer what it showed (nothing was written), what it wrote was changed afterwards (its undo is refused), the card was revised after the revision sent, another step of it is running, a step's write waits on a settings-file edit the owner has not reviewed, or an undo ran but what it removes is still there. `file_pending_review` also on `PATCH /v1/crew/owner/settings` (proposed amendment, 2026-12-23), for the same wait; nothing is saved |
+| 409 | `conflict_error` | `settings_changed` | Owner tier only, proposed amendment, 2026-12-23: on `PATCH /v1/crew/owner/settings`, a listed setting changed since the `version` sent; read again before you retry. Nothing is saved |
+| 409 | `conflict_error` | `config_overlay_owned` | Owner tier only, proposed amendment, 2026-12-23: on `PATCH /v1/crew/owner/settings`, `config.local.json` sets this setting and would override the saved value; nothing is saved |
+| 409 | `conflict_error` | `acp_backend_sandbox_refused` | Owner tier only, proposed amendment, 2026-12-23: on `PATCH /v1/crew/owner/settings`, the harness named in `agent.acp_backend` cannot start in this machine's sandbox; nothing is saved |
 | 409 | `conflict_error` | `idempotency_key_in_use` | Proposed, 2026-12-03: a request with the same `Idempotency-Key` and the same body is still running; with `Retry-After`. On `POST /v1/responses` the body's `response_id` names the turn once it can be read back |
 | 409 | `conflict_error` | `grant_request_already_resolved` | Owner tier only: the grant request named on `POST /v1/crew/owner/grant-requests/{request_id}/decision` was already answered |
 | 409 | `conflict_error` | `ambiguous_slug` | Owner tier only, proposed amendment, 2026-12-18: several Bots share the slug in the path of `/v1/crew/owner/bots/{slug}`; the `member` query parameter names the one meant |
@@ -646,9 +651,11 @@ concurrency or wake limit was hit).
 | 429 | `rate_limit_error` | `quota_exhausted` | The grant's credit quota is used up; `Retry-After` runs until the quota resets |
 | 429 | `rate_limit_error` | `notification_limited` | The grant's notification limit is reached; with `Retry-After` |
 | 500 | `server_error` | `internal_error` | Gateway error. Retry with the same `Idempotency-Key` |
+| 500 | `server_error` | `config_unreadable`, `config_write_failed` | Owner tier only, proposed amendment, 2026-12-23: on `/v1/crew/owner/settings`, the settings file could not be read or written; nothing is saved, unless the message says the settings were saved and only the read after it failed |
+| 503 | `server_error` | `setup_marker_write_failed` | Owner tier only, proposed amendment, 2026-12-23: on `PATCH /v1/crew/owner/settings`, the settings were saved, but the record that first setup is complete was not; read again before you retry |
 | 503 | `server_error` | `instance_unavailable` | The user's Kiro Crew is offline |
 | 503 | `server_error` | `prune_in_progress` | Only on endpoints that read the Bot roster: the gateway is still tidying it after a start. Proposed, 2026-12-23: also on a `POST` under `/v1/crew/chats` |
-| 503 | `server_error` | `audit_unavailable` | Owner tier only, proposed amendment, 2026-12-18: on `PATCH /v1/crew/owner/bots/{slug}`, a change that gives the Bot more trust could not be recorded, so it was not made |
+| 503 | `server_error` | `audit_unavailable` | Owner tier only, proposed amendment, 2026-12-18: on `PATCH /v1/crew/owner/bots/{slug}`, a change that gives the Bot more trust could not be recorded, so it was not made. Also on `PATCH /v1/crew/owner/settings` (proposed amendment, 2026-12-23), when the security event log cannot be written; nothing is saved |
 
 Both `type` and `code` are open sets: a client treats an unknown `code` by its HTTP status.
 
@@ -977,10 +984,34 @@ listed here so the count is not read as "everything the gateway exposes":
 | Embed page: `GET /embed` and its sign-in routes | The embedded page where the user signs in and answers approvals; `/embed?approval=<id>` shows one approval. Proposed amendment, 2026-12-16, for an app of local authorization in phase 1a: the page signs in through a small window on the gateway's own address, `GET /embed/sign-in?approval=<id>`, where the host owner's own sign-in lets the page answer the approvals of that one conversation for 15 minutes; the window is a static page that names neither the app nor the tool; its `POST /embed/sign-in`, made with that sign-in, gives a one-time code (with no sign-in, the window asks the owner to sign in to the dashboard and try again), which it passes to the page with `postMessage` aimed at the gateway's own origin; the page trades it for the embed credential at `POST /embed/session`, keeps it in its own memory and sends it in the `X-Crew-Embed-Credential` header, never in a cookie (a cookie of a loopback host is sent to every port of that host, an app's own server included), and reads the waiting approval (tool, reason, arguments) at `GET /embed/approval?id=<id>`. The page sends a Deny itself; an Allow is confirmed in another small window, `GET /embed/confirm?approval=<id>`, which no page can frame, so the app cannot cover the button; an approval whose arguments were cut is shown with how much was kept, and its Allow is refused (403 `approval_requires_dashboard`), so the owner allows it on the dashboard. Only a direct request from the same machine is served, the page may be framed only by a page on this machine (a loopback address, `kirocrew.localhost`, or an installed app's own `<app>.apps.localhost` origin), and the credential stops working when its grant does. Until a maintainer accepts this amendment, `POST /v1/crew/approvals/{approval_id}/decision` is labelled preview | Reachable without a token; reads no conversation data. The sign-in window's code needs the host owner's own sign-in, and the approval read needs the embed credential | 2 (the routes in the amendment: 1a) | No OpenAPI yet |
 | Site connection: `GET /connect/start`, `GET /connect/callback` | Connects the user's account at an app's site when the app's MCP server needs it | Reachable without a token; accepts only a one-time code and `state` | 2 | No OpenAPI yet |
 | `POST /v1/chat/completions` | Frozen transition route | The owner and local apps | Exists today | Not specified here |
+| Gateway settings without a dashboard: `GET /v1/crew/owner/settings`, `PATCH /v1/crew/owner/settings` (proposed amendment, 2026-12-23) | `GET` reads the gateway-wide settings on a fixed list, each with its current value, its saved value, its default, where the value comes from and when a change takes effect, and the `version` a change must send. `PATCH` changes one or more of them in one write: all of them are saved, or none is | Host-owner credential, including authenticated remote access; Shared Crew teammates and app credentials get 403 `owner_only` | 1b, preview | In `crew-owner.yaml` |
 | Every other `/api/*` route | Internal | The gateway and the dashboard | — | None |
 
 The routes that are reachable without a token need a specification as detailed as the `/v1`
 operations before phase 2 starts ([Q8](#open-questions)).
+
+**Gateway settings (proposed amendment, 2026-12-23).** Waiting for a maintainer's sign-off. An
+owner whose gateway has no dashboard can read and change these settings and no others:
+`agent.model`, `agent.fallback_model`, `agent.acp_backend`, `agent.max_subagents`,
+`cron.max_workers`, `agent.log_level` and `timezone`.
+
+1. The list is closed. Any other key is refused with 400 `setting_not_available`, and its value is
+   never returned. Sign-in, credentials, listeners, sandboxing, approval modes, deny rules, policy,
+   MCP servers and commands stay off the list, and so does every setting that widens what an agent
+   may do without asking.
+2. A change passes the checks the dashboard makes for the same setting, is saved through the same
+   locked write, and is recorded in the same security event log.
+3. A change sends the `version` it read. When a listed setting was changed since, the answer is 409
+   `settings_changed` and nothing is saved.
+4. A setting that `config.local.json` sets is reported with `source: local_override`, and a change
+   to it is 409 `config_overlay_owned`. A value this machine's policy does not allow, or a setting
+   this build fixes, is 403 `locked_by_policy`.
+5. A setting that needs a restart is saved and reported with `restart_pending: true`. The gateway
+   does not restart by itself. A new harness or model reaches new engine sessions only: an open
+   chat keeps the ones it has, and a `POST /v1/responses` conversation uses the new ones from its
+   next turn, because each of its turns starts an engine session.
+6. A client reads the feature `gateway_settings` of `GET /v1/crew/capabilities` to know that the
+   routes are there; it is false to an app.
 
 **Local authorization: how the app waits for the owner** (amendment, 2026-11-19; accepted by a
 maintainer on 2026-12-02, except the last sentence, "Proposals to be confirmed", which stays

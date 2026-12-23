@@ -350,6 +350,11 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("POST", "/v1/crew/owner/cards/{card_id}/decision"): RouteAccess(
         "crew_api.owner_cards.decide", PREVIEW
     ),
+    # Owner gate, then the machine owner alone (crew_api_owner_settings): a closed list of
+    # gateway-wide settings, checked and saved as PATCH /api/config/kirocrew does.
+    # Contract test: test_crew_api_owner_settings.py.
+    ("GET", "/v1/crew/owner/settings"): RouteAccess("crew_api.owner_settings.read", PREVIEW),
+    ("PATCH", "/v1/crew/owner/settings"): RouteAccess("crew_api.owner_settings.update", PREVIEW),
     # Owner gate, then the machine owner alone (crew_api_owner_bot_config): the twins of
     # the Bot profile's /api/members and /api/agents routes, same handlers. The Crew API
     # RFC marks the Owner tier experimental.

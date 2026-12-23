@@ -207,6 +207,10 @@ class Features(BaseModel):
     Whether POST /v1/files can be used (phase 2).
     """
     fork: bool | None = None
+    gateway_settings: bool | None = None
+    """
+    Proposed amendment, 2026-12-23: whether GET and PATCH /v1/crew/owner/settings are served. False to an app credential: only the machine owner can call them.
+    """
     instance_events: bool | None = None
     mcp_tools: bool | None = None
     mid_turn_question: bool | None = None
@@ -1323,6 +1327,75 @@ class OwnerKeyResultsWrite(BaseModel):
     expected: list[ExpectedItem] | None = None
     items: list[Item]
     member: str
+
+
+class OwnerSetting(BaseModel):
+    """
+    One gateway-wide setting.
+    """
+
+    choices: list[str] | None = None
+    """
+    On agent.acp_backend only, the harnesses this machine's policy allows.
+    """
+    default: str | int
+    restart_pending: bool
+    """
+    A saved change waits for a restart of the gateway.
+    """
+    saved: Any
+    """
+    What config.json stores; null when it stores nothing for this setting.
+    """
+    source: str
+    """
+    Where value comes from. local_override is config.local.json, which wins over config.json. Known values: default, config, local_override. Open set: a later server may send others.
+    """
+    takes_effect: str
+    """
+    When a change reaches the running gateway. new_sessions leaves an open chat as it is. Known values: now, new_sessions, restart. Open set: a later server may send others.
+    """
+    value: str | int
+    """
+    The value the two settings files give. While restart_pending is true the running gateway still uses the one it started with.
+    """
+    writable: bool
+    """
+    False when config.local.json sets it or this build fixes it; a change is then refused.
+    """
+
+
+class OwnerSettings(BaseModel):
+    """
+    The gateway-wide settings the Owner API serves.
+    """
+
+    settings: dict[str, OwnerSetting]
+    """
+    One entry per setting on the list, by its key, such as agent.model.
+    """
+    version: str
+    """
+    Send it with a change. It moves when config.json or config.local.json holds another value for a setting on the list, and only then.
+    """
+
+
+class OwnerSettingsUpdate(BaseModel):
+    """
+    A change to one or more gateway-wide settings.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    settings: Annotated[dict[str, str | int], Field(min_length=1)]
+    """
+    The new value of each setting to change, by its key.
+    """
+    version: Annotated[str, Field(min_length=1)]
+    """
+    The version of the last read.
+    """
 
 
 class SummaryItem(BaseModel):

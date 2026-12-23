@@ -1721,6 +1721,39 @@ The whole set of key results (PUT /api/members/{slug}/goals/key-results).
 | `items` | array of object | yes |  |
 | `expected` | array of object | no |  |
 
+## OwnerSetting
+
+One gateway-wide setting.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `value` | string or integer | yes | The value the two settings files give. While restart_pending is true the running gateway still uses the one it started with. |
+| `saved` | any | yes | What config.json stores; null when it stores nothing for this setting. |
+| `default` | string or integer | yes |  |
+| `source` | `default`, `config`, `local_override` | yes | Where value comes from. local_override is config.local.json, which wins over config.json. |
+| `writable` | boolean | yes | False when config.local.json sets it or this build fixes it; a change is then refused. |
+| `takes_effect` | `now`, `new_sessions`, `restart` | yes | When a change reaches the running gateway. new_sessions leaves an open chat as it is. |
+| `restart_pending` | boolean | yes | A saved change waits for a restart of the gateway. |
+| `choices` | array of string | no | On agent.acp_backend only, the harnesses this machine's policy allows. |
+
+## OwnerSettings
+
+The gateway-wide settings the Owner API serves.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | string | yes | Send it with a change. It moves when config.json or config.local.json holds another value for a setting on the list, and only then. |
+| `settings` | object | yes | One entry per setting on the list, by its key, such as agent.model. |
+
+## OwnerSettingsUpdate
+
+A change to one or more gateway-wide settings.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | string | yes | The version of the last read. |
+| `settings` | object | yes | The new value of each setting to change, by its key. |
+
 ## Quota
 
 This grant's quota and usage.

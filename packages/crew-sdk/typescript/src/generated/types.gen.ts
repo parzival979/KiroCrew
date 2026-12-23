@@ -359,6 +359,10 @@ export type Capabilities = {
          */
         file_uploads?: boolean;
         fork?: boolean;
+        /**
+         * Proposed amendment, 2026-12-23: whether GET and PATCH /v1/crew/owner/settings are served. False to an app credential: only the machine owner can call them.
+         */
+        gateway_settings?: boolean;
         instance_events?: boolean;
         mcp_tools?: boolean;
         mid_turn_question?: boolean;
@@ -2120,6 +2124,73 @@ export type OwnerKeyResultsWrite = {
         text: string;
     }>;
     member: string;
+};
+
+/**
+ * One gateway-wide setting.
+ */
+export type OwnerSetting = {
+    /**
+     * On agent.acp_backend only, the harnesses this machine's policy allows.
+     */
+    choices?: Array<string>;
+    default: string | number;
+    /**
+     * A saved change waits for a restart of the gateway.
+     */
+    restart_pending: boolean;
+    /**
+     * What config.json stores; null when it stores nothing for this setting.
+     */
+    saved: unknown;
+    /**
+     * Where value comes from. local_override is config.local.json, which wins over config.json.
+     */
+    source: 'default' | 'config' | 'local_override';
+    /**
+     * When a change reaches the running gateway. new_sessions leaves an open chat as it is.
+     */
+    takes_effect: 'now' | 'new_sessions' | 'restart';
+    /**
+     * The value the two settings files give. While restart_pending is true the running gateway still uses the one it started with.
+     */
+    value: string | number;
+    /**
+     * False when config.local.json sets it or this build fixes it; a change is then refused.
+     */
+    writable: boolean;
+};
+
+/**
+ * The gateway-wide settings the Owner API serves.
+ */
+export type OwnerSettings = {
+    /**
+     * One entry per setting on the list, by its key, such as agent.model.
+     */
+    settings: {
+        [key: string]: OwnerSetting;
+    };
+    /**
+     * Send it with a change. It moves when config.json or config.local.json holds another value for a setting on the list, and only then.
+     */
+    version: string;
+};
+
+/**
+ * A change to one or more gateway-wide settings.
+ */
+export type OwnerSettingsUpdate = {
+    /**
+     * The new value of each setting to change, by its key.
+     */
+    settings: {
+        [key: string]: string | number;
+    };
+    /**
+     * The version of the last read.
+     */
+    version: string;
 };
 
 /**
@@ -7547,6 +7618,108 @@ export type ResumeOwnerGrantResponses = {
 };
 
 export type ResumeOwnerGrantResponse = ResumeOwnerGrantResponses[keyof ResumeOwnerGrantResponses];
+
+export type GetOwnerSettingsData = {
+    body?: never;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/crew/owner/settings';
+};
+
+export type GetOwnerSettingsErrors = {
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type GetOwnerSettingsError = GetOwnerSettingsErrors[keyof GetOwnerSettingsErrors];
+
+export type GetOwnerSettingsResponses = {
+    /**
+     * Every setting on the list, and the version a change must send
+     */
+    200: OwnerSettings;
+};
+
+export type GetOwnerSettingsResponse = GetOwnerSettingsResponses[keyof GetOwnerSettingsResponses];
+
+export type UpdateOwnerSettingsData = {
+    body: OwnerSettingsUpdate;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/crew/owner/settings';
+};
+
+export type UpdateOwnerSettingsErrors = {
+    /**
+     * 400: invalid_request, unsupported_parameter, unsupported_tool_type. For embed-credential endpoints: no quota headers.
+     */
+    400: Error;
+    /**
+     * 401: invalid_token, stale_session_reauth. For the Owner tier: no quota headers.
+     */
+    401: Error;
+    /**
+     * 403: owner_only. A delegated credential, an embed credential, a local app token and a dashboard session that is not the owner's all get this on the Owner tier; /v1 does not hide routes behind 404.
+     */
+    403: Error;
+    /**
+     * settings_changed: a setting on the list changed since the version sent; config_overlay_owned: config.local.json sets this setting and would override the saved value; acp_backend_sandbox_refused: the harness cannot start in this machine's sandbox; file_pending_review: the save waits on an edit of the settings file the owner has not reviewed. Nothing was saved
+     */
+    409: Error;
+    /**
+     * 500: internal_error. For embed-credential endpoints: no quota headers.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable, prune_in_progress. For the Owner tier: no quota headers.
+     */
+    503: Error;
+};
+
+export type UpdateOwnerSettingsError = UpdateOwnerSettingsErrors[keyof UpdateOwnerSettingsErrors];
+
+export type UpdateOwnerSettingsResponses = {
+    /**
+     * Every setting on the list after the change, and the new version
+     */
+    200: OwnerSettings;
+};
+
+export type UpdateOwnerSettingsResponse = UpdateOwnerSettingsResponses[keyof UpdateOwnerSettingsResponses];
 
 export type ListSchedulesData = {
     body?: never;

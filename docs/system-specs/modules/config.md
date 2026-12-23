@@ -6340,3 +6340,33 @@ the test's reviewed list; an editable key whose help says a plain config write
 must not set it fails outright; and an editable top-level key that
 `KiroCrewConfig.to_dict` does not save at the top level (an alias of another
 section's key) fails too.
+
+### Owner settings over the Crew API
+
+`GET` and `PATCH /v1/crew/owner/settings` (`dashboard/crew_api_owner_settings.py`)
+let the machine owner read and change the keys in `SETTINGS`, and no others, on a
+gateway with no dashboard. The list is closed: another key is `400
+setting_not_available` and its value is never returned. Do not add a key that
+concerns sign-in, credentials, listeners, sandboxing, approval, deny rules, policy,
+MCP servers or commands, or one that lets an agent do more without asking.
+
+- **One check.** `core_config_patch._check_config_value` judges one value for this
+  route and for `PATCH /api/config/kirocrew`. `agent.log_level` and
+  `agent.max_subagents` keep the rules of their own dashboard controls
+  (`_max_subagents_problem` for the second).
+- **One write.** All keys are saved by one `update_config_locked` call under
+  `_get_config_lock()`, or none is. The caller's `version` (a digest of the listed
+  keys in both files), the `config.local.json` overlay and the sub-agent cap are
+  compared inside that lock. The cap is the one the loader gives, so an
+  `agent.subagent_auto_max` in the overlay wins. A stale version is `409 settings_changed`.
+- **After the write.** `_hot_apply_after_write()` runs only once the file is on
+  disk. A change that names `agent.log_level` also sets the logger, since `-v` can
+  have started it at another level than the one stored. `cron.max_workers` is read at
+  start (`executors.cron_pool_size`), so a change to it answers `restart_pending: true`;
+  nothing restarts the gateway.
+- **Audit.** Each changed key files two SEL rows with the value before and after:
+  `requested`, a critical write made inside the lock before the save, and `ok` after
+  it. A `requested` row that cannot be written is `503 audit_unavailable` and nothing
+  is saved. A refused change files one row with the key and the code. A log level that
+  is stored already and only moves the running logger files the same two rows, with the
+  level the logger ran at as the value before; if it cannot be recorded, the logger stays.

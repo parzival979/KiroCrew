@@ -2531,6 +2531,54 @@ async def resume_owner_grant(
     return result
 
 
+async def get_owner_settings(
+    t: AsyncTransport, *, crew_api_version: str | None = None, x_request_id: str | None = None
+) -> m.OwnerSettings:
+    """Read the gateway-wide settings on a fixed list
+
+    Proposed amendment, 2026-12-23. An owner whose gateway has no dashboard reads these settings and no others: agent.model, agent.fallback_model, agent.acp_backend, agent.max_subagents, cron.max_workers, agent.log_level and timezone. Each has the value the gateway reads (value), what config.json stores (saved), its default, where the value comes from (source) and when a change takes effect. No other setting is named or returned. An unreadable config.json is 500 config_unreadable. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only.
+    """
+    result: m.OwnerSettings = await t.call(
+        "GET",
+        "/v1/crew/owner/settings",
+        path_params={},
+        query={},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=None,
+        body_kind=None,
+        auth=["bearer"],
+        ok={200: m.OwnerSettings},
+        errors={401: m.Error, 403: m.Error, 500: m.Error, 503: m.Error},
+    )
+    return result
+
+
+async def update_owner_settings(
+    t: AsyncTransport,
+    body: m.OwnerSettingsUpdate | dict[str, Any],
+    *,
+    crew_api_version: str | None = None,
+    x_request_id: str | None = None,
+) -> m.OwnerSettings:
+    """Change one or more of those settings in one write
+
+    Proposed amendment, 2026-12-23. Send the version of the last read and the settings to change. All of them are saved in one write, or none is. A setting that is not on the list is 400 setting_not_available and its value is never returned; param names it. Each value passes the checks the dashboard makes for the same setting, else 400 invalid_request. A value this machine's policy does not allow, or a setting this build fixes, is 403 locked_by_policy. An unreadable file is 500 config_unreadable and a failed save 500 config_write_failed. After any of these, and after a 409, nothing is saved, unless the message says the settings were saved. Two errors can say so: 503 setup_marker_write_failed, when the record that first setup is complete was not written, and 500 config_unreadable, when another program broke the file before it was read back. An open chat keeps its harness and its model; a new chat uses the new ones, and so does the next turn of a POST /v1/responses conversation, since each of its turns starts a new engine session. A setting that needs a restart is saved and answered with restart_pending true; the gateway does not restart by itself. Each changed setting is recorded in the SEL before the save and again after it, with the caller and the value before and after, and a refused change writes one row with the reason; when the log cannot be written, the answer is 503 audit_unavailable and nothing is saved. The host owner's credential is required; authenticated remote access is allowed. Shared Crew teammates, app tokens and loopback internal callers receive 403 owner_only, before the body is read.
+    """
+    result: m.OwnerSettings = await t.call(
+        "PATCH",
+        "/v1/crew/owner/settings",
+        path_params={},
+        query={},
+        headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
+        body=body,
+        body_kind="json",
+        auth=["bearer"],
+        ok={200: m.OwnerSettings},
+        errors={400: m.Error, 401: m.Error, 403: m.Error, 409: m.Error, 500: m.Error, 503: m.Error},
+    )
+    return result
+
+
 async def list_schedules(
     t: AsyncTransport,
     *,
