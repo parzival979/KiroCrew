@@ -16,6 +16,7 @@ from typing import Any, Collection, Mapping
 from kiro_crew.mcp_cleanup import KIROCREW_BIN_MCP_SERVERS, mcp_entry_is_muted
 from kiro_crew.mcp_gateway import hazards
 from kiro_crew.mcp_utils import mcp_server_alias
+from kiro_crew.user_json import loads_user_jsonc
 
 logger = logging.getLogger(__name__)
 
@@ -373,7 +374,6 @@ def read_declarations(source_dir: Path, mate_source_dir: Path | None = None) -> 
     from kiro_crew.mcp_gateway.mate_overlays import list_mate_sources, with_conductor_source
     from kiro_crew.mcp_gateway.secret_uri import secret_reference_keys
     from kiro_crew.mcp_provenance import is_withheld_mute
-    from kiro_crew.user_json import loads_user_json
 
     facts = FolderDeclarations()
     # Each spec's ``tools``: a spec's own server is granted from its own, and a
@@ -456,7 +456,7 @@ def read_declarations(source_dir: Path, mate_source_dir: Path | None = None) -> 
         settings = source_dir.parent / "settings" / "mcp.json"
         try:
             collect(
-                loads_user_json(settings.read_text(encoding="utf-8")),
+                loads_user_jsonc(settings.read_text(encoding="utf-8")),
                 source=str(settings),
                 injected=True,
             )

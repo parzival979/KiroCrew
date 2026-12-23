@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -97,6 +98,47 @@ class TestReadersAgree:
 
         settings = session_mcp._read_mcp_settings(commented)
         assert settings["mcpServers"]["live"]["disabledTools"] == ["t"]
+
+    def test_gateway_sharing_reads_the_settings_file(self, tmp_path, caplog):
+        """The rewriter, its declaration scan and the footprint all see the same server."""
+        from kiro_crew.dashboard.handlers.gateway_footprint import _settings_rows
+        from kiro_crew.mcp_gateway.folder_use import read_declarations
+        from kiro_crew.mcp_gateway.rewriter import rewrite_agents
+
+        agents = tmp_path / "agents"
+        agents.mkdir()
+        (agents / "worker.json").write_text(
+            json.dumps({"name": "worker", "tools": ["*"], "mcpServers": {}}), encoding="utf-8"
+        )
+        settings = tmp_path / "settings" / "mcp.json"
+        settings.parent.mkdir()
+        servers = json.dumps({"srv": {"command": sys.executable, "args": ["-V"]}})
+        settings.write_text(
+            f'{{\n  // my servers\n  "mcpServers": {servers},\n}}\n', encoding="utf-8"
+        )
+
+        overlay = tmp_path / "overlay" / "agents"
+        with caplog.at_level(logging.WARNING, logger="kiro_crew.mcp_gateway.rewriter"):
+            rewrite_agents(
+                source_dir=agents,
+                overlay_dir=overlay,
+                socket_path=tmp_path / "gw.sock",
+                work_dir=tmp_path / "wd",
+                stub_servers=frozenset({"srv"}),
+            )
+
+        assert not [
+            r
+            for r in caplog.records
+            if r.name == "kiro_crew.mcp_gateway.rewriter" and "global mcp.json" in r.getMessage()
+        ]
+        written = json.loads((overlay / "worker.json").read_text(encoding="utf-8"))
+        assert set(written["mcpServers"]) == {"srv"}
+
+        facts = read_declarations(agents)
+        assert facts.stdio == {"srv"}
+        assert not facts.some_unparsed
+        assert _settings_rows(settings)["srv"]["launches"] == {(sys.executable, "-V")}
 
     def test_a_broken_file_is_still_skipped(self, tmp_path, monkeypatch, caplog):
         from kiro_crew import mcp_discovery

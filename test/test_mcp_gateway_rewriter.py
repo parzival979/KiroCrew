@@ -1736,7 +1736,7 @@ def _unencoded_json_reads(source: str) -> list[int]:
 
 # Parsers fed straight from ``read_text``: the stdlib pair plus the module's
 # user-JSON reader used on the global settings file.
-_JSON_TEXT_PARSERS = ("json.loads", "json.load", "loads_user_json")
+_JSON_TEXT_PARSERS = ("json.loads", "json.load", "loads_user_json", "loads_user_jsonc")
 
 # An ``except`` naming any of these catches ``UnicodeDecodeError``.
 _CATCHES_DECODE_ERROR = frozenset(
