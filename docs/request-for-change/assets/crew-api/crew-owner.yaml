@@ -68,6 +68,8 @@ tags:
   description: Bot roster, one Bot's configuration and its goals (Owner view)
 - name: approvals
   description: Tool approvals without a dashboard (amendment, 2026-11-20)
+- name: questions
+  description: Waiting questions without a dashboard (proposed amendment, 2026-12-23)
 - name: cards
   description: Change cards without a dashboard (proposed amendment, 2026-12-18)
 - name: artifacts
@@ -1884,6 +1886,246 @@ paths:
         approval_already_resolved refusals. An audit failure does not change the response.
         Not in this amendment: allow_always, and an answer from a Shared Crew teammate. The host owner''s credential is required; authenticated remote access is allowed. Shared Crew teammates,
         app tokens and loopback internal callers receive 403 owner_only.'
+  /v1/crew/owner/questions:
+    get:
+      operationId: get_v1_crew_owner_questions
+      summary: List waiting questions
+      tags:
+      - questions
+      security:
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: state
+        in: query
+        required: false
+        description: 'pending, answered, declined, expired or withdrawn. Default: pending.'
+        schema:
+          $ref: '#/components/schemas/OwnerQuestionState'
+      - name: chat
+        in: query
+        required: false
+        description: Only questions of this chat, a chat_ id GET /v1/crew/chats lists.
+        schema:
+          type: string
+          pattern: ^chat_
+      - name: after
+        in: query
+        required: false
+        description: Start after this que_ id. It must be in the list the other parameters select.
+        schema:
+          type: string
+          pattern: ^que_
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: The questions
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerQuestionList'
+        '400':
+          $ref: ./components.yaml#/components/responses/BadRequestNoQuota
+        '401':
+          $ref: ./components.yaml#/components/responses/OwnerUnauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/OwnerForbidden
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalErrorNoQuota
+        '503':
+          $ref: ./components.yaml#/components/responses/InstanceUnavailableNoQuota
+      x-crew-tier: owner
+      x-crew-scope: questions:answer
+      x-crew-phase: 1b
+      x-crew-status: available
+      x-crew-available-to: owner
+      x-crew-reuses:
+      - none, new
+      x-crew-coverage: done
+      x-crew-stability: preview
+      description: 'Proposed amendment, 2026-12-23. Lists the questions the user''s chats wait on, in one state, oldest
+        first: a question card an agent''s tool call waits on (choice), and a form (form) or a link (link) an MCP
+        server sent. A question of a chat GET /v1/crew/chats does not list is not in the list. A read of the pending
+        questions counts as a client that shows them for the next 60 seconds (a chosen number, not a measured one):
+        while it counts, a question card can open and wait with no dashboard open. A read that names a chat counts for
+        that chat alone. A GET /v1/crew/events stream (SSE) kept open with questions=true is the dependable signal; a
+        client that uses wait instead reads this list at least once in 60 seconds. Questions are kept in memory only, with the 1,000 that ended last. The answer is
+        Cache-Control: no-store. The host owner''s credential is required; Shared Crew teammates, app tokens and
+        loopback internal callers receive 403 owner_only.'
+  /v1/crew/owner/questions/{question_id}:
+    get:
+      operationId: get_v1_crew_owner_questions_question_id
+      summary: Read one question
+      tags:
+      - questions
+      security:
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: question_id
+        in: path
+        required: true
+        description: que_ id
+        schema:
+          type: string
+          pattern: ^que_
+      responses:
+        '200':
+          description: The question
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerQuestion'
+        '401':
+          $ref: ./components.yaml#/components/responses/OwnerUnauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/OwnerForbidden
+        '404':
+          $ref: ./components.yaml#/components/responses/NotFoundNoQuota
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalErrorNoQuota
+        '503':
+          $ref: ./components.yaml#/components/responses/InstanceUnavailableNoQuota
+      x-crew-tier: owner
+      x-crew-scope: questions:answer
+      x-crew-phase: 1b
+      x-crew-status: available
+      x-crew-available-to: owner
+      x-crew-reuses:
+      - none, new
+      x-crew-coverage: done
+      x-crew-stability: preview
+      description: 'Proposed amendment, 2026-12-23. Returns one question by its que_ id, in whatever state it is. An id the
+        gateway never gave, one from before a gateway restart, and one of a chat GET /v1/crew/chats does not list are
+        404 alike. The answer is Cache-Control: no-store. The host owner''s credential is required; Shared Crew
+        teammates, app tokens and loopback internal callers receive 403 owner_only.'
+  /v1/crew/owner/questions/{question_id}/answer:
+    post:
+      operationId: post_v1_crew_owner_questions_question_id_answer
+      summary: Answer a question
+      tags:
+      - questions
+      security:
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: question_id
+        in: path
+        required: true
+        description: que_ id
+        schema:
+          type: string
+          pattern: ^que_
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerQuestionAnswer'
+      responses:
+        '200':
+          description: The question after the answer
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerQuestion'
+        '400':
+          description: '400: invalid_request, invalid_answer. invalid_answer: the answer does not fit the question; it
+            goes on waiting for another one, and the message names the field and never its value.'
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: ./components.yaml#/components/schemas/Error
+              examples:
+                invalid_answer:
+                  summary: One of the questions has no answer.
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: invalid_answer
+                      message: q2 needs a text answer
+                      param: null
+                      request_id: req_01JBXQ4K7Y2M
+        '401':
+          $ref: ./components.yaml#/components/responses/OwnerUnauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/OwnerForbidden
+        '404':
+          $ref: ./components.yaml#/components/responses/NotFoundNoQuota
+        '409':
+          description: 'question_already_resolved: the question was answered, declined, expired or withdrawn before; the
+            error carries state and, when there is one, ended_reason'
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: ./components.yaml#/components/schemas/Error
+              examples:
+                question_already_resolved:
+                  summary: Nobody answered in time.
+                  value:
+                    error:
+                      type: conflict_error
+                      code: question_already_resolved
+                      message: this question no longer waits
+                      param: null
+                      request_id: req_01JBXQ4K7Y2M
+                      state: expired
+                      ended_reason: timeout
+        '413':
+          $ref: ./components.yaml#/components/responses/PayloadTooLargeNoQuota
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalErrorNoQuota
+        '503':
+          $ref: ./components.yaml#/components/responses/InstanceUnavailableNoQuota
+      x-crew-tier: owner
+      x-crew-scope: questions:answer
+      x-crew-phase: 1b
+      x-crew-status: available
+      x-crew-available-to: owner
+      x-crew-reuses:
+      - the resolvers behind POST /api/ask-question/{ask_id}/answer and POST /api/chat/slots/{slot}/elicitation
+      x-crew-coverage: done
+      x-crew-stability: preview
+      description: 'Proposed amendment, 2026-12-23. Answers one waiting question. The answer goes to the question the id was
+        given to and never to a later one. The first valid answer wins, whether it comes from here or from the
+        dashboard: a later one gets 409 question_already_resolved. The answer is not in this response, in a later read
+        or in an event. The response is Cache-Control: no-store. The host owner''s credential is required; Shared Crew
+        teammates, app tokens and loopback internal callers receive 403 owner_only.'
   /v1/crew/owner/cards:
     get:
       operationId: get_v1_crew_owner_cards
@@ -3487,6 +3729,218 @@ components:
           enum:
           - allow
           - deny
+    OwnerQuestionState:
+      enum:
+      - pending
+      - answered
+      - declined
+      - expired
+      - withdrawn
+    OwnerQuestion:
+      type: object
+      description: 'Proposed amendment, 2026-12-23. What a question asks (message, mcp_server, tool_name, tool_call_id,
+        questions, fields and url) is there only while it is pending, and only what its kind has. An ended question
+        keeps its id, kind, state, times and chat.'
+      required:
+      - id
+      - object
+      - kind
+      - state
+      - ended_reason
+      - chat
+      - created_at
+      - expires_at
+      - ended_at
+      properties:
+        id:
+          type: string
+          pattern: ^que_[0-9a-f]{32}$
+          description: que_ and 128 random bits.
+        object:
+          const: question
+        kind:
+          type: string
+          description: 'choice: a question card an agent asks, one to four questions with options. form: an MCP
+            server''s form. link: an MCP server asks the person to open a page. Open set.'
+        state:
+          $ref: '#/components/schemas/OwnerQuestionState'
+        ended_reason:
+          type:
+          - string
+          - 'null'
+          description: 'Why it ended, null while pending and when answered. declined: dismissed (a choice), declined
+            or cancelled. expired: timeout. withdrawn: turn_cancelled (the turn was stopped), superseded (the person
+            sent a message instead) or tool_cancelled (the tool call that asked is gone). Open set.'
+        chat:
+          type: string
+          pattern: ^chat_
+          description: The chat that waits, as GET /v1/crew/chats lists it.
+        created_at:
+          type: integer
+        expires_at:
+          type: integer
+          description: When the wait ends with no answer.
+        ended_at:
+          type:
+          - integer
+          - 'null'
+        message:
+          type: string
+          description: form and link. The MCP server's own text. It is not the user's or the agent's.
+        mcp_server:
+          type:
+          - string
+          - 'null'
+          description: form and link. The MCP server that asks. A client shows it with the question.
+        tool_name:
+          type:
+          - string
+          - 'null'
+          description: form and link. The tool that was called.
+        tool_call_id:
+          type:
+          - string
+          - 'null'
+          description: form and link. The engine's id of the call.
+        questions:
+          type: array
+          description: choice only. Every one needs an answer.
+          items:
+            $ref: '#/components/schemas/OwnerQuestionItem'
+        fields:
+          type: array
+          description: form only.
+          items:
+            $ref: '#/components/schemas/OwnerQuestionField'
+        url:
+          type: string
+          description: link only. The page to open. It can hold a one-time secret, so a client shows its host first,
+            opens it only when the person asks, and does not store or log it.
+    OwnerQuestionItem:
+      type: object
+      required:
+      - id
+      - question
+      - header
+      - options
+      - multi_select
+      properties:
+        id:
+          type: string
+          description: q1, q2 and so on, the key of its answer.
+        question:
+          type: string
+        header:
+          type: string
+        options:
+          type: array
+          items:
+            type: object
+            required:
+            - label
+            - description
+            properties:
+              label:
+                type: string
+              description:
+                type: string
+        multi_select:
+          type: boolean
+          description: More than one option may be chosen. The answer joins the labels with a comma and a space.
+    OwnerQuestionField:
+      type: object
+      description: One field of a form, as the dashboard's card receives it. Limits the server did not set are left out.
+      required:
+      - name
+      - kind
+      - required
+      properties:
+        name:
+          type: string
+          description: The key of its value in content.
+        kind:
+          type: string
+          description: string, number, integer, boolean, enum or multi_enum. Open set.
+        required:
+          type: boolean
+        title:
+          type: string
+        description:
+          type: string
+        options:
+          type: array
+          items:
+            type: object
+            required:
+            - value
+            - label
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+        default:
+          description: The value the server suggests.
+        minimum:
+          type: number
+        maximum:
+          type: number
+        min_length:
+          type: integer
+        max_length:
+          type: integer
+        min_items:
+          type: integer
+        max_items:
+          type: integer
+        format:
+          type: string
+    OwnerQuestionList:
+      type: object
+      required:
+      - object
+      - data
+      - has_more
+      properties:
+        object:
+          const: list
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnerQuestion'
+        first_id:
+          type:
+          - string
+          - 'null'
+        last_id:
+          type:
+          - string
+          - 'null'
+        has_more:
+          type: boolean
+    OwnerQuestionAnswer:
+      type: object
+      required:
+      - action
+      additionalProperties: false
+      properties:
+        action:
+          enum:
+          - accept
+          - decline
+          - cancel
+          description: 'accept answers, or agrees to open the link. decline refuses. cancel closes the question with no
+            choice. On a choice, decline and cancel both dismiss the card.'
+        answers:
+          type: object
+          description: 'accept on a choice only: one text per question, keyed by its id. An option''s label, or the
+            person''s own words.'
+          additionalProperties:
+            type: string
+        content:
+          type: object
+          description: 'accept on a form only: the fields'' values, keyed by name.'
+          additionalProperties: true
     OwnerCardList:
       type: object
       required:

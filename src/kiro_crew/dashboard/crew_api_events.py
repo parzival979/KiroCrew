@@ -31,7 +31,8 @@ What this route serves so far:
   numbered from 1 on its own for each reader. The owner's holds
   ``conversation.created``, ``conversation.deleted``, ``grant.revoked``,
   ``chat.created``, ``chat.updated``, ``chat.closed``, ``chat.turn.started``,
-  ``chat.turn.completed`` and the end of each wake the owner sent; a grant's holds
+  ``chat.turn.completed``, ``question.requested`` and ``question.resolved``
+  (``crew_api_question_index``) and the end of each wake the owner sent; a grant's holds
   those same chat events for the chats its chat list shows
   (``crew_api_chat_list_events``, ``crew_api_chat_turn_events``) and
   ``bot.turn.completed`` for the turns its wakes
@@ -45,6 +46,10 @@ What this route serves so far:
 * ``wait=n`` (0 to :data:`WAIT_MAX_SECS`): when there is nothing to answer yet, the
   request stays open until the stream's next event or for ``n`` seconds, and then
   answers what there is.
+* ``questions=true``: the machine owner's client shows the questions its chats wait on,
+  so an agent's question card may open for it while this stream or wait is open
+  (``question_receivers``): of the one chat with ``chat``, else of every listed chat.
+  ``403 owner_only`` to an app credential.
 * ``Accept: text/event-stream``: the same stream as Server-Sent Events
   (``crew_api_event_sse``). Its cursor is ``Last-Event-ID`` when that header is sent
   and not empty, else ``since``; ``limit`` and ``wait`` are checked and not used.
@@ -62,6 +67,7 @@ What this route serves so far:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import sys
 from collections.abc import Callable, Collection
@@ -72,6 +78,7 @@ from typing import Any, Final
 from aiohttp import web
 
 from kiro_crew.dashboard import crew_api_event_sse as event_sse
+from kiro_crew.dashboard import crew_api_question_index, question_receivers
 from kiro_crew.dashboard.crew_api_auth import (
     OWNER_ONLY_PUBLIC_ROUTES,
     app_credential_refusal_for,
@@ -291,6 +298,16 @@ def _release(counter: EventLog, who: str) -> None:
     else:
         # No row is kept for a caller that holds nothing: a grant can be revoked.
         counter.waits.pop(who, None)
+
+
+def _questions_asked(request: web.Request, conversation_id: str | None) -> bool:
+    """Whether the request says its caller shows the owner's questions."""
+    raw = request.query.get("questions", "false")
+    if raw not in ("true", "false"):
+        raise _Invalid("questions must be true or false")
+    if raw == "true" and conversation_id is not None:
+        raise _Invalid("a conversation's stream holds no question: leave questions out")
+    return raw == "true"
 
 
 async def _app_refusal(request: web.Request, conversation_id: str | None) -> web.Response | None:
@@ -544,7 +561,10 @@ async def _events(request: web.Request) -> web.StreamResponse:
     conversation_id = request.query.get("conversation")
     chat = request.query.get("chat")
     # Before anything is read or counted, whatever else the request sends.
-    if chat is not None:
+    if chat is not None or (
+        request.query.get("questions") == "true" and request.get(CREDENTIAL_KEY) is not None
+    ):
+        # A chat's stream and the questions are the machine owner's alone.
         denied = await _chat_refusal(request, conversation_id)
     else:
         denied = await _app_refusal(request, conversation_id)
@@ -555,6 +575,7 @@ async def _events(request: web.Request) -> web.StreamResponse:
         limit = _whole_number(request, "limit", 0, LIMIT_MAX)
         wait = _whole_number(request, "wait", 0, WAIT_MAX_SECS) or 0
         resumed = _last_event_id(request) if sse else None
+        shows_questions = _questions_asked(request, conversation_id)
     except _Invalid as invalid:
         return contract_error(400, "invalid_request", str(invalid), request_id_for(request))
     limit = LIMIT_DEFAULT if limit is None else limit
@@ -587,9 +608,17 @@ async def _events(request: web.Request) -> web.StreamResponse:
     # The waits and streams of one caller count against that caller's own ceiling.
     counter = store.events
     who = caller.grant or OWNER_COUNT
-    if sse:
-        return await _sse(request, counter, who, stream, since if resumed is None else resumed)
-    answer, there = await _page(request, counter, who, stream, since, limit, wait)
+    # A client that shows questions is one a question card may open for, while this
+    # stream or wait is open.
+    watching = (
+        question_receivers.watching(request.app["state"], request, chat)
+        if shows_questions
+        else contextlib.nullcontext()
+    )
+    with watching:
+        if sse:
+            return await _sse(request, counter, who, stream, since if resumed is None else resumed)
+        answer, there = await _page(request, counter, who, stream, since, limit, wait)
     return await _judged(request, stream, answer, there)
 
 
@@ -602,7 +631,8 @@ async def close_event_waits(app: web.Application) -> None:
     instance streams' readers ``410 resync_required`` rather than let a finished turn
     go unseen. They stay too while a grant that missed a turn during a grant-record
     outage cannot yet be marked (``lose_missed_grant_lines``), and when the chat
-    list's book cannot be kept (``crew_api_chat_list_events.save_book``).
+    list's book cannot be kept (``crew_api_chat_list_events.save_book``). The owner's
+    stream keeps its marker while a question it announced has no written end.
     """
     from kiro_crew.dashboard import crew_api_chat_event_records as chat_records
     from kiro_crew.dashboard.crew_api_chat_events import close_streams, unfinished_chats
@@ -643,7 +673,12 @@ async def close_event_waits(app: web.Application) -> None:
     if not await asyncio.to_thread(save_book, app.get("state")):
         logger.warning("Crew API instance stream markers kept: the chat list book is unwritten")
         return
-    await asyncio.to_thread(instance.closed_cleanly)
+    # A question still waiting, or one whose end the stop dropped, keeps the marker of
+    # the stream that announced it.
+    if crew_api_question_index.unfinished_chats(app.get("state")):
+        await asyncio.to_thread(instance.closed_cleanly, frozenset({OWNER_STREAM}))
+    else:
+        await asyncio.to_thread(instance.closed_cleanly)
     if chat_records._gateway is not None:
         # A turn still running, or one whose end the stop dropped, keeps its marker.
         keep = unfinished_chats(app.get("state"))

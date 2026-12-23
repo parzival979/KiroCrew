@@ -231,6 +231,7 @@ async fn list_events_resumes_json_with_since_and_no_last_event_id_header() {
         since: Some(7),
         limit: None,
         wait: None,
+        questions: None,
     };
     let page = api::list_events(&fake.crew(), &params).await.unwrap();
     assert_eq!(page.latest_seq, 7);

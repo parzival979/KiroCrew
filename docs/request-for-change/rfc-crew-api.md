@@ -329,6 +329,7 @@ none of it is accepted text.
 | `work:read` | Read the work-ledger boards of channels the grant is a member of (planned, proposed amendment, 2026-12-16) | Yes | — |
 | `work:write` | Create items and change the goal on the board of a channel the grant created (planned, proposed amendment, 2026-12-16) | Yes | — |
 | `approvals:answer` | Answer approvals | **No** | — |
+| `questions:answer` | Read and answer the questions the user's chats wait on, with no dashboard (proposed amendment, 2026-12-23) | **No** | — |
 | `cards:answer` | Apply, undo or dismiss the change cards Bots propose, with no dashboard (proposed amendment, 2026-12-18) | **No** | — |
 | `bots:manage`, `memory:write`, `knowledge:write` | Change Bots, write memory and lessons, add documents | **No** | — |
 | `grants:manage`, `instance:manage` | Manage grants and the instance | **No** | — |
@@ -601,6 +602,7 @@ concurrency or wake limit was hit).
 | 400 | `invalid_request_error` | `invalid_request` | Malformed field |
 | 400 | `invalid_request_error` | `unsupported_parameter`, `unsupported_tool_type` | A refused field or tool type |
 | 400 | `invalid_request_error` | `invalid_scope` | Owner tier only: the `scopes` of an approval on `POST /v1/crew/owner/grant-requests/{request_id}/decision` are empty, repeat a scope, or name a scope the app did not ask for |
+| 400 | `invalid_request_error` | `invalid_answer` | Owner tier only, proposed amendment, 2026-12-23: on `POST /v1/crew/owner/questions/{question_id}/answer`, the answer does not fit the question, which goes on waiting |
 | 401 | `authentication_error` | `invalid_token` | Missing credential, or a bad signature or expiry. Refresh the token and retry once |
 | 401 | `authentication_error` | `token_revoked`, `third_party_disabled` | The grant was revoked, or the user turned off third-party access |
 | 401 | `authentication_error` | `stale_session_reauth` | Owner tier only: this first-party session signed in before an owner was configured; sign in again |
@@ -629,6 +631,7 @@ concurrency or wake limit was hit).
 | 409 | `conflict_error` | `response_in_progress` | The conversation already has a turn running |
 | 409 | `conflict_error` | `schedule_running` | Proposed, 2026-12-16: on `POST /v1/crew/schedules/{schedule_id}/run`, a run of the schedule has not ended yet |
 | 409 | `conflict_error` | `approval_already_resolved` | Someone answered first; the body's `final` carries the result |
+| 409 | `conflict_error` | `question_already_resolved` | Owner tier only, proposed amendment, 2026-12-23: the question no longer waits; the body carries its `state` and, when there is one, `ended_reason` |
 | 409 | `conflict_error` | `changed_since_preview`, `changed_since_apply`, `stale_revision`, `card_busy`, `file_pending_review`, `undo_incomplete` | Proposed, 2026-12-18: on `POST /v1/crew/owner/cards/{card_id}/decision`, what the card changes is no longer what it showed (nothing was written), what it wrote was changed afterwards (its undo is refused), the card was revised after the revision sent, another step of it is running, a step's write waits on a settings-file edit the owner has not reviewed, or an undo ran but what it removes is still there |
 | 409 | `conflict_error` | `idempotency_key_in_use` | Proposed, 2026-12-03: a request with the same `Idempotency-Key` and the same body is still running; with `Retry-After`. On `POST /v1/responses` the body's `response_id` names the turn once it can be read back |
 | 409 | `conflict_error` | `grant_request_already_resolved` | Owner tier only: the grant request named on `POST /v1/crew/owner/grant-requests/{request_id}/decision` was already answered |
@@ -878,6 +881,51 @@ An approval is the user's Kiro Crew pausing before a tool call until a person sa
 | States | `pending`, `allowed`, `denied`, `expired`. When a turn is cancelled, its waiting approval becomes `expired` with reason `turn_cancelled` |
 | Timeout | Unanswered after 4 minutes 30 seconds, the gateway answers `deny` and records `expired` with reason `timeout`. The limit sits under the 5 minutes after which the engine drops a pending request. The turn itself goes on |
 
+**Questions without a dashboard** (proposed amendment, 2026-12-23).
+
+Waiting for a maintainer's sign-off. A turn can wait on the person in two more ways than an
+approval: a question card the agent asks with a tool call, and a form or a link an MCP server sends.
+Only the dashboard could show them, so on a gateway with no dashboard open the card never opened and
+the form waited until its time ran out. The owner's own client can now show them and answer them.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/v1/crew/owner/questions` | The questions in one state, `pending` when none is named, oldest first; of one chat with `chat` |
+| GET | `/v1/crew/owner/questions/{question_id}` | One question |
+| POST | `/v1/crew/owner/questions/{question_id}/answer` | Answers it: `{"action": "accept", "answers": {"q1": "…"}}` for a card, `{"action": "accept", "content": {…}}` for a form, `{"action": "accept"}` for a link, `{"action": "decline"}` or `{"action": "cancel"}` for any |
+
+1. Only the machine owner lists, reads and answers questions. An app credential gets 403
+   `owner_only`, is sent no question event, and reads the feature `mid_turn_question` of
+   `GET /v1/crew/capabilities` as `false`: the app writes the prompt, so it could answer itself.
+2. Only a question of a chat `GET /v1/crew/chats` lists is shown. One of any other chat is not in the
+   list, answers 404 by its id, sends no event, and opens no card for an API client. A chat that was
+   closed or hidden is no longer listed, so its questions are 404 too.
+3. The first valid answer wins, from here or from the dashboard. A later one gets 409
+   `question_already_resolved` with `state` and `ended_reason`. An answer that does not fit the
+   question gets 400 `invalid_answer`, and the question goes on waiting.
+4. A question card opens only when someone can see it. Besides an open dashboard, that is an owner
+   client that read the pending questions in the last 60 seconds (a chosen number, not a measured one),
+   or holds `GET /v1/crew/events` open with `questions=true`. A client that names a chat counts for
+   that chat alone. An event stream kept open (SSE) is the dependable signal. A client that asks again
+   and again with `wait` does not count between two requests, so it also reads the pending questions
+   at least once in 60 seconds. A client's credential is checked again when a card asks, so one that
+   was signed out does not count. A client that leaves after the card opened changes nothing: the card
+   waits for its own time, as it does when the dashboard is closed.
+5. Two events tell when to read: `question.requested` with `question_id` and `kind`, and
+   `question.resolved` with `question_id`, `state` and, when there is one, `ended_reason`. The owner's
+   instance stream carries both with `chat`. The chat's own stream carries both with `turn` while a
+   turn runs. They hold ids and state words, never the question, the link or the answer. A chat that
+   was hidden while its question waited gets no `question.resolved`: `chat.closed` says it left the
+   list. A chat that was only closed still gets it on the owner's instance stream.
+6. An answer is never given back, by a read or an event, and is in no log line or audit row. A link is
+   given only by the two GET routes and only while its question waits. A client shows the MCP server's
+   name and the link's host before it opens a link, and never opens one by itself.
+7. Questions are kept in memory only, with the 1,000 that ended last (a proposal). A gateway restart ends the
+   tool calls that asked, so an id from before it is 404. When a gateway stops while a question
+   waits, the streams that announced it answer 410 `resync_required` after the restart.
+8. Not covered: a turn of `POST /v1/responses`, whose chat the list leaves out, and the question
+   card kiro-cli draws itself, which no tool call waits on.
+
 ### 7. Webhooks
 
 Webhooks are phase 3. The callback address comes **only** from `callbacks.webhook_url` in the app's
@@ -974,6 +1022,7 @@ listed here so the count is not read as "everything the gateway exposes":
 | The owner's side of local authorization: `GET /v1/crew/owner/grant-requests`, `POST /v1/crew/owner/grant-requests/{request_id}/decision` (amendment, 2026-11-19) | The host owner lists the waiting grant requests and approves or denies one | Host-owner credential, including authenticated remote access; Shared Crew teammates and app credentials get 403 `owner_only`. Rule 5 of this RFC (the Owner tier is for the owner only) already requires this | 1a | In `crew-owner.yaml` (amendment) |
 | Reading one request and ending a local grant: `GET /v1/crew/owner/grant-requests/{request_id}`, `DELETE /v1/crew/owner/grants/{id}` for a grant made through local authorization (amendment, 2026-11-20; accepted by a maintainer on 2026-12-02) | The host owner reads how one request was answered and which grant it led to, and revokes that grant | Host-owner credential; Shared Crew teammates and app credentials get 403 `owner_only`, by rule 5 | 1a | In `crew-owner.yaml` (amendment) |
 | Tool approvals without a dashboard: `GET /v1/crew/owner/approvals`, `GET /v1/crew/owner/approvals/{approval_id}`, `POST /v1/crew/owner/approvals/{approval_id}/decision` (amendment, 2026-11-20; accepted by a maintainer on 2026-11-24, as recorded in [#42226](https://github.com/kirodotdev/KiroCrew/issues/42226)) | The host owner lists tool approvals, reads one and answers one with `allow` or `deny`. Each request gets one `apr_` id. The id, its state, its times, why it expired (`expired_reason`) and its session are kept on disk; the tool's name, the reason the tool gave and its arguments are not (amendment, 2026-11-24; accepted by a maintainer on 2026-11-25, on [#41999](https://github.com/kirodotdev/KiroCrew/pull/41999#issuecomment-7154845995)). After a restart an old approval is still there to read. A row still `pending` on disk reads `expired` with reason `gateway_restart`, whether its request was still waiting or had ended without its ending being written. An ending written to the file keeps its state. Neither can be answered. A one-request `POST /v1/responses` turn is not recorded for restart recovery. `POST /api/restart` and Slack's `/kirocrew restart` record other chat slots with a running turn before closing sessions. `POST /api/restart` remains available on a headless gateway under its existing caller checks. Plain `kirocrew restart` uses the service manager or stops the gateway and starts a replacement; it does not write this record. `kirocrew restart --when-idle` checks and holds idle admission before using that same CLI restart path; it does not record running turns. `POST /api/update` arms an update for the next start without restarting the gateway. Scheduled update checks stage a managed-venv update or announce an update without restarting the gateway. On the next start, with or without a dashboard, the gateway reads and deletes the restart record it finds, and resumes only from a valid one no older than 30 minutes. It attempts to resume the recorded chats through Resume-all, subject to that path's eligibility checks and refusals. Without a valid record, this startup recovery path resumes no chats. If a resumed chat needs another tool approval, the first Owner route that observes it gives it a new `apr_` id. The old pending approval stays `expired` with reason `gateway_restart` and cannot be answered. The host owner finds the new approval through `GET /v1/crew/owner/approvals`, using its `conversation` query parameter to select the same session key returned in the approval's `conversation` response field. Where this differs from the States row of the Approvals table: when the turn that waited is cancelled, the approval reads `expired` with reason `timeout`, not `turn_cancelled`; when a Stop rejects a chat turn's own waiting prompt, it reads `denied`. Only one of the two approval paths records that a turn was cancelled, and reporting `turn_cancelled` on both needs a change to the shared `interaction_coordinator`, which a later PR makes. Proposed and not in this amendment: the Timeout row's limit of 4 minutes 30 seconds (these routes set no limit of their own; a request keeps the wait the gateway already gives it), an approval that stays answerable across a gateway restart, a pointer from an old approval to the request that asks again, `allow_always`, an answer from a Shared Crew teammate, `expires_at`, the `final` field of the 409 body, and `conv_` ids (`conversation` is the session's key until the conversation operations exist) | Host-owner credential, including authenticated remote access; Shared Crew teammates, app credentials and loopback internal callers get 403 `owner_only` | 1a | In `crew-owner.yaml` (amendment) |
+| Questions without a dashboard: `GET /v1/crew/owner/questions`, `GET /v1/crew/owner/questions/{question_id}`, `POST /v1/crew/owner/questions/{question_id}/answer` (proposed amendment, 2026-12-23) | The host owner lists the questions the chats wait on, reads one and answers one ("Questions without a dashboard" in section 6) | Host-owner credential; Shared Crew teammates and app credentials get 403 `owner_only`, by rule 5 | 1b | In `crew-owner.yaml` (amendment) |
 | Embed page: `GET /embed` and its sign-in routes | The embedded page where the user signs in and answers approvals; `/embed?approval=<id>` shows one approval. Proposed amendment, 2026-12-16, for an app of local authorization in phase 1a: the page signs in through a small window on the gateway's own address, `GET /embed/sign-in?approval=<id>`, where the host owner's own sign-in lets the page answer the approvals of that one conversation for 15 minutes; the window is a static page that names neither the app nor the tool; its `POST /embed/sign-in`, made with that sign-in, gives a one-time code (with no sign-in, the window asks the owner to sign in to the dashboard and try again), which it passes to the page with `postMessage` aimed at the gateway's own origin; the page trades it for the embed credential at `POST /embed/session`, keeps it in its own memory and sends it in the `X-Crew-Embed-Credential` header, never in a cookie (a cookie of a loopback host is sent to every port of that host, an app's own server included), and reads the waiting approval (tool, reason, arguments) at `GET /embed/approval?id=<id>`. The page sends a Deny itself; an Allow is confirmed in another small window, `GET /embed/confirm?approval=<id>`, which no page can frame, so the app cannot cover the button; an approval whose arguments were cut is shown with how much was kept, and its Allow is refused (403 `approval_requires_dashboard`), so the owner allows it on the dashboard. Only a direct request from the same machine is served, the page may be framed only by a page on this machine (a loopback address, `kirocrew.localhost`, or an installed app's own `<app>.apps.localhost` origin), and the credential stops working when its grant does. Until a maintainer accepts this amendment, `POST /v1/crew/approvals/{approval_id}/decision` is labelled preview | Reachable without a token; reads no conversation data. The sign-in window's code needs the host owner's own sign-in, and the approval read needs the embed credential | 2 (the routes in the amendment: 1a) | No OpenAPI yet |
 | Site connection: `GET /connect/start`, `GET /connect/callback` | Connects the user's account at an app's site when the app's MCP server needs it | Reachable without a token; accepts only a one-time code and `state` | 2 | No OpenAPI yet |
 | `POST /v1/chat/completions` | Frozen transition route | The owner and local apps | Exists today | Not specified here |
