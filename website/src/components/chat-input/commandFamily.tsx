@@ -1,6 +1,20 @@
 import { fmtListParts } from '../../i18n/format'
+import TruncatedText from '../TruncatedText'
 import { COMMAND_WRAP } from './commandWrap'
 import { showInvisible } from '../../utils/invisibleText'
+import { truncateCommandLabel } from '../../utils/trustPatterns'
+
+/** The command (or site) a receipt names: inline code on one line, cut at the
+ *  line's end, with the whole of it shown on hover, on keyboard focus and on a tap. */
+export function ReceiptCommand({ command }: { command: string }) {
+  return (
+    <code className="font-mono text-text">
+      <TruncatedText full={showInvisible(command)} openOnTouchRelease className="inline-block max-w-full align-bottom">
+        {showInvisible(truncateCommandLabel(command, 80))}
+      </TruncatedText>
+    </code>
+  )
+}
 
 /** A command family as the Trust menu and its receipt name it: each program in
  *  mono, joined by the language's own "or" ("find or head"), since a family
