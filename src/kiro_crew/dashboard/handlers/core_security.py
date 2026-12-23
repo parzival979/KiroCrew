@@ -21,6 +21,7 @@ from kiro_crew.dashboard.handlers._shared import (
 )
 from kiro_crew.executors import discovery_executor
 from kiro_crew.security_posture import build_posture_snapshot_async, posture_counts_async
+from kiro_crew.sel import _UnavailableSecurityEventLog, sel_key_problem
 
 logger = logging.getLogger("kiro_crew.dashboard.handlers.core")
 
@@ -196,8 +197,30 @@ async def api_security_posture(request: web.Request) -> web.Response:
     credential material, governance rule contents, or user data. See
     ``security_posture`` for the disclosure contract. Still the owner's (or a
     teammate's) view: which controls are off is a map for an attacker.
+
+    While the security log drops ordinary events (a signing key too short to sign with,
+    or a log this process cannot open), the ``audit_surfaces`` control also carries
+    ``recording_problem``, the reason.
     """
     denied = await require_owner_for_dashboard_caller(request, "security.posture")
     if denied is not None:
         return denied
-    return web.json_response(await build_posture_snapshot_async())
+
+    # Offloaded for the reason api_sel_events gives: _sel() may construct the log.
+    def _recording_problem() -> str:
+        log = _sel()
+        problem = sel_key_problem(log)
+        if not problem and isinstance(log, _UnavailableSecurityEventLog):
+            problem = f"The security log cannot be opened ({log._reason()})."
+        return problem
+
+    snapshot = await build_posture_snapshot_async()
+    for control in snapshot["controls"]:
+        # An unavailable control already says its state could not be read.
+        if control["key"] == "audit_surfaces" and not control["unavailable"]:
+            problem = await asyncio.get_running_loop().run_in_executor(
+                discovery_executor(), _recording_problem
+            )
+            if problem:
+                control["recording_problem"] = problem
+    return web.json_response(snapshot)

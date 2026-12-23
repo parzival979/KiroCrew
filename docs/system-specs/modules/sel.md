@@ -165,10 +165,16 @@ with the weak key, with its one warning naming the key file and the repair
 reads the live log, unverified, and leaves rotated segments out, since admitting
 one needs the key. `sel_key_problem()` returns that repair line, so
 `kirocrew security events` prints it as a warning above the events it lists,
-`kirocrew security verify` prints it and exits 1, and the SEL audit logging row
-of Settings → Security shows it in place of its claim that the chain is
-verifiable. Any other construction error
-that is not an `OSError` still raises from `sel()`.
+`kirocrew security verify` prints it and exits 1, and `GET /api/security/posture`
+sends it as the audit control's `recording_problem`, as it does the error that
+stopped an `_UnavailableSecurityEventLog` (`api_security_posture` adds the field).
+While it is set, Settings → Security hides that control's summary with its claim
+that the chain is verifiable, and both the SEL audit logging row (closed or open)
+and the SEL row under Defense-in-Depth Architecture show a "Not recording" warning
+with the line under it, never the ok colour. The Defense-in-Depth row carries no
+mark while the posture is being read, and reads "unavailable" with an error notice
+when the read fails.
+Any other construction error that is not an `OSError` still raises from `sel()`.
 
 Private-member authorization denials keep their typed 403 responses even when
 SEL initialization or event submission fails. Their shared denial audit resolves
