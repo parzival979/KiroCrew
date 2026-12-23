@@ -11,9 +11,13 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
+from typing import TYPE_CHECKING
 
 from kiro_crew.config import loader
 from kiro_crew.config.paths import CONFIG_DIR_NAME
+
+if TYPE_CHECKING:
+    from kiro_crew.platform.wheel_engine_layout import ManagedVenvLayout
 
 SERVICE_NAME = "kirocrew"  # systemd unit name (without .service)
 LAUNCHD_LABEL = "dev.kirocrew.gateway"  # launchd Label
@@ -131,13 +135,122 @@ def kirocrew_bin() -> str:
     # a later update's prune can remove it after this process exits.
     from kiro_crew.platform.tree_liveness import through_stable_link
 
+    layout = _service_account_layout()
     running = _running_install_bin()
     if running is not None:
-        return through_stable_link(running)
+        return through_stable_link(running, layout)
     found = shutil.which("kirocrew")
     if found:
-        return through_stable_link(found)
-    return through_stable_link(os.path.realpath(sys.argv[0]))
+        return through_stable_link(found, layout)
+    return through_stable_link(os.path.realpath(sys.argv[0]), layout)
+
+
+def _service_account_layout() -> "ManagedVenvLayout | None":
+    """The ``SUDO_USER`` account's managed-venv layout when this process acts for
+    that account from another home, else ``None`` (this process's own is right).
+
+    ``sudo -H kirocrew service install`` runs the user's own install with root's
+    ``HOME`` and without ``KIROCREW_HOME``, so this process's layout is one beside
+    root's data home, which holds none of the trees the unit and its AppArmor
+    profile name. An explicit ``KIROCREW_VENV`` or ``KIROCREW_HOME`` still wins,
+    and so does this process's own layout when it runs from one of its trees.
+    """
+    account = os.environ.get("SUDO_USER", "").strip()
+    if (
+        account in ("", "root")
+        or not sys.platform.startswith("linux")
+        or os.environ.get("KIROCREW_VENV", "").strip()
+        or _home_override_is_set()
+    ):
+        return None
+    from kiro_crew.platform.wheel_engine_layout import (
+        account_venv_layout,
+        running_from_managed_venv,
+    )
+    from kiro_crew.service import linux  # circular import: linux imports this module at load
+
+    if running_from_managed_venv():
+        return None
+    return account_venv_layout(linux._home_for_user(account))
+
+
+def service_venv_layout() -> "ManagedVenvLayout":
+    """The managed-venv layout the installed service's program belongs to.
+
+    The one layout the unit's ``ExecStart``, its AppArmor attachment and the
+    status check of a loaded unit read, so they never disagree. This process's
+    own, except as :func:`_service_account_layout` says.
+    """
+    from kiro_crew.platform import wheel_engine
+
+    return _service_account_layout() or wheel_engine.managed_venv_layout()
+
+
+def _exec_start_programs(unit: Path) -> list[str]:
+    """The program of each ``ExecStart=`` in the systemd file *unit*, in order.
+
+    ``""`` for an empty value, which resets the list, or one that does not parse.
+    An absent or unreadable file has none.
+    """
+    try:
+        text = unit.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    programs = []
+    for line in text.replace("\\\n", " ").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if not sep or key.strip() != "ExecStart":
+            continue
+        try:
+            words = shlex.split(value)
+        except ValueError:
+            words = []
+        # A leading ``-@:+!`` is a systemd prefix, not part of the path.
+        programs.append(words[0].lstrip("-@:+!").replace("%%", "%") if words else "")
+    return programs
+
+
+def systemd_unit_program(unit: Path) -> "str | None":
+    """The program the systemd unit file *unit* starts, or ``None``.
+
+    The first word of its last ``ExecStart=``. Only this file is read, not a
+    drop-in an operator added beside it.
+    """
+    programs = _exec_start_programs(unit)
+    return programs[-1] or None if programs else None
+
+
+def installed_unit_programs() -> set[Path]:
+    """Every program a gateway unit on this host, or a drop-in for one, names.
+
+    For a caller that must not delete what a service start could run, so it reads
+    wide: both scopes, each directory systemd loads units from, both unit names
+    (``kirocrew.service`` and ``kirocrew-gateway.service``), and every
+    ``ExecStart=`` whether or not a later one replaces it. Files only: no
+    ``systemctl`` is spawned, so a manager that cannot be reached, or an edit it
+    has not reloaded, hides nothing.
+    """
+    from kiro_crew.service import linux  # circular import: linux imports this module at load
+
+    home = Path.home()
+    user_roots = [home / ".config", home / ".local" / "share", Path(session_runtime_dir())]
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        if os.environ.get(name):
+            user_roots.append(Path(os.environ[name]))
+    directories = {linux.UNIT_PATH.parent, linux.user_unit_file_path().parent}
+    directories.update(root / "systemd" / "user" for root in user_roots)
+    for root in ("/etc", "/run", "/usr/local/lib", "/usr/lib", "/lib"):
+        directories.update(Path(root, "systemd", scope) for scope in ("system", "user"))
+    programs: set[Path] = set()
+    for directory in directories:
+        for pattern in ("kirocrew*.service", "kirocrew*.service.d/*.conf"):
+            for unit in directory.glob(pattern):
+                for program in _exec_start_programs(unit):
+                    if program.startswith("%h/"):  # systemd's home-directory specifier
+                        program = f"{home}{program[2:]}"
+                    if program.startswith("/"):
+                        programs.add(Path(program))
+    return programs
 
 
 def service_exec_path(bin_path: str) -> str:
@@ -587,7 +700,7 @@ def _persistable_path_entry(entry: str, home: str) -> str:
     toolbox_tools = PurePosixPath(home, ".toolbox", "tools")
     if PurePosixPath(entry).is_relative_to(toolbox_tools):
         return str(PurePosixPath(home, ".toolbox", "bin"))
-    return through_stable_link(entry)
+    return through_stable_link(entry, _service_account_layout())
 
 
 def _mise_shims_dir(home: str) -> str | None:

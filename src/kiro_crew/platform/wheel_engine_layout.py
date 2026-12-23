@@ -112,6 +112,23 @@ def managed_venv_layout() -> ManagedVenvLayout:
     )
 
 
+def account_venv_layout(home: str) -> ManagedVenvLayout:
+    """The managed-venv layout of the account whose home directory is *home*.
+
+    For a process that acts for another account: its own :func:`data_home` is not
+    that account's. Names the default data home, resolves nothing and creates
+    nothing. ``KIROCREW_VENV`` and ``KIROCREW_HOME`` are not read here
+    (:func:`kiro_crew.service.common.service_venv_layout` decides between them).
+    """
+    from kiro_crew.config import paths
+
+    legacy = Path(home, f"{paths.CONFIG_DIR_NAME}-venv")
+    return ManagedVenvLayout(
+        legacy=legacy,
+        stable_link=legacy.with_name(f"{legacy.name}-current"),
+    )
+
+
 def running_from_managed_venv(layout: ManagedVenvLayout | None = None) -> bool:
     """Is THIS process served by the managed venv (legacy or versioned tree)?
 
@@ -327,7 +344,33 @@ def runs_through_stable_link(path: str | None = None) -> bool:
     return False
 
 
-def stable_launch_path(path: str) -> str:
+def _follows_stable_link(program: str, layout: ManagedVenvLayout) -> bool:
+    """Does starting *program* pass through the stable link, by any chain of symlinks?
+
+    Resolves one symlink at a time, outermost first, as the kernel does, so a
+    launcher that itself points through the link (``~/.local/bin/kirocrew`` after
+    :func:`~kiro_crew.platform.wheel_engine.repoint_launcher_symlink`) counts.
+    """
+    link_parent = _realpath(layout.stable_link.parent)
+    if link_parent is None:
+        return False
+    link = link_parent / layout.stable_link.name
+    path = Path(os.path.abspath(program))
+    for _hop in range(40):  # the kernel's own limit on nested symlinks
+        hop = next((part for part in (*reversed(path.parents), path) if part.is_symlink()), None)
+        if hop is None:
+            return False
+        if hop == link:
+            return True
+        try:
+            target = hop.parent / os.readlink(hop) / path.relative_to(hop)
+        except OSError:
+            return False
+        path = Path(os.path.normpath(target))
+    return False
+
+
+def stable_launch_path(path: str, layout: ManagedVenvLayout | None = None) -> str:
     """*path* rewritten through the stable link when it lies in a versioned tree.
 
     For a value that is PERSISTED and later executed outside the writing
@@ -339,11 +382,13 @@ def stable_launch_path(path: str) -> str:
     tree the link targets now: a path in an older tree is rewritten too, since
     that tree is the one a later prune removes. Returned unchanged when *path*
     is not inside an engine-built tree of this layout, or when the link is
-    dangling or its tree has no file at the same relative path.
+    dangling or its tree has no file at the same relative path. *layout* is
+    this process's own by default.
     """
     if not IS_POSIX or not path:
         return path
-    layout = managed_venv_layout()
+    if layout is None:
+        layout = managed_venv_layout()
     try:
         resolved = Path(os.path.realpath(path))
         parent = Path(os.path.realpath(layout.legacy.parent))
@@ -428,3 +473,31 @@ def _is_owned_tree(layout: ManagedVenvLayout, tree: Path) -> bool:
         return (tree / _SHADOW_SENTINEL).exists()
     except (OSError, UnicodeDecodeError):
         return False
+
+
+def _tree_holding(layout: ManagedVenvLayout, program: Path) -> Path | None:
+    """The directory beside the legacy venv that *program* resolves into."""
+    resolved = _realpath(program)
+    parent = _realpath(layout.legacy.parent)
+    if resolved is None or parent is None:
+        return None
+    for tree in resolved.parents:
+        if tree.parent == parent:
+            return tree
+    return None
+
+
+def _service_trees(layout: ManagedVenvLayout) -> set[Path]:
+    """The trees an installed systemd unit, system or per-user, starts its program from.
+
+    A unit or a drop-in can name one version's tree outright. Nothing holds that
+    tree's liveness lock once the gateway re-executed onto another, yet the next
+    service start runs it. Every ``ExecStart=`` in the files counts
+    (:func:`kiro_crew.service.common.installed_unit_programs`).
+    """
+    if not sys.platform.startswith("linux"):
+        return set()
+    from kiro_crew.service.common import installed_unit_programs
+
+    trees = (_tree_holding(layout, program) for program in installed_unit_programs())
+    return {tree for tree in trees if tree is not None}

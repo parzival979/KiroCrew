@@ -3977,9 +3977,13 @@ pins the contract.
     an in-app update installed a version no service start runs, and one line
     names the loaded path, the linked tree and the remedy: the linked tree's own
     `crew-venv-current/bin/kirocrew service install`, its path shell-quoted,
-    which writes the unit through the link. It is printed without sudo: a
-    root `HOME` resolves another data home, and the re-render would then name
-    the versioned tree. For the per-user unit the remedy is to point
+    which writes the unit through the link. It is printed without sudo, which
+    drops an operator's `KIROCREW_HOME` and `KIROCREW_VENV`. A program inside
+    one update's own tree (`crew-venv-<version>`) rather than under the link
+    gets the same line and remedy, naming that folder, also when the link still
+    targets it or it was already removed; a launcher whose symlinks lead through
+    the link follows updates and is not named. When the LOADED `DropInPaths` names
+    drop-ins, the line first says to change one that sets `ExecStart=`. For the per-user unit the remedy is to point
     `ExecStart=` at that path in the reported `FragmentPath`, quoted the way
     systemd reads it (`%` doubled), and `systemctl --user daemon-reload`. A
     link that names the installer's venv itself (no update yet) makes no claim.
@@ -4239,7 +4243,14 @@ pins the contract.
 
 Persisted service launch paths follow the managed-venv stable link: the shared
 `service.common.kirocrew_bin` resolver rewrites every automatic answer through
-`tree_liveness.through_stable_link`. The explicit `KIROCREW_SERVICE_BIN` override
+`tree_liveness.through_stable_link`. The layout it reads is the service
+account's (`service.common.service_venv_layout`): under
+`sudo -H kirocrew service install` the process has root's `HOME`, so when
+`SUDO_USER` names another account, neither `KIROCREW_HOME` nor `KIROCREW_VENV` is
+set and the process does not run from a tree of its own layout, the layout is the
+one beside that account's default data home. The unit's `ExecStart`, the service
+`PATH`, the AppArmor attachment and the status check all read that one layout. The
+explicit `KIROCREW_SERVICE_BIN` override
 remains operator-owned and is only made absolute. Without it the resolver names
 the console script beside the running interpreter — the install performing the
 `service install` — before it consults PATH, because `~/.local/bin/kirocrew` is

@@ -624,6 +624,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _UNIT_INTERVAL_SHOWN,
         _UP_STATES,
         ServiceInstallError,
+        _drop_in_remedy,
         _exec_start_line,
         _loaded_program,
         _loaded_property,

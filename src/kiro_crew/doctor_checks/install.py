@@ -586,23 +586,9 @@ def _service_program(unit: Path) -> str | None:
         except (_Inconclusive, OSError, ValueError):
             # ValueError: an ``exec`` line shlex cannot split (an unterminated quote).
             return None
-    try:
-        text = unit.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    program = None
-    for line in text.splitlines():
-        key, sep, value = line.strip().partition("=")
-        if not sep or key.strip() != "ExecStart":
-            continue
-        try:
-            words = shlex.split(value)
-        except ValueError:
-            words = []
-        # An empty ``ExecStart=`` resets the list; a leading ``-@:+!`` is a
-        # systemd prefix, not part of the path.
-        program = words[0].lstrip("-@:+!").replace("%%", "%") if words else None
-    return program or None
+    from kiro_crew.service.common import systemd_unit_program
+
+    return systemd_unit_program(unit)
 
 
 def _kirocrew_checkout_of(path: Path) -> Path | None:

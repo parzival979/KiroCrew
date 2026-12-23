@@ -121,7 +121,9 @@ from kiro_crew.platform.wheel_engine_layout import (
     _is_owned_tree,
     _is_stable_target,
     _realpath,
+    _service_trees,
     _serving_tree,
+    _tree_holding,
     managed_venv_layout,
 )
 from kiro_crew.platform.wheel_engine_transfer import (
@@ -671,7 +673,7 @@ def build_shadow_venv(
     A tree already at *shadow_dir* is replaced only on proof nothing needs it:
     this layout's engine built it (:func:`_is_owned_tree`), it is none of the
     trees :func:`_pinned_trees` names (the stable link's target, this
-    process's, the launcher's), and no process holds its liveness lock, which
+    process's, the launcher's, an installed unit's), and no process holds its liveness lock, which
     is held exclusively while it is set aside. That covers an interrupted
     build and also a completed tree the prune kept as the previous one, which a
     channel move back to that version would otherwise refuse on every attempt.
@@ -722,8 +724,9 @@ def build_shadow_venv(
             or not _discard_if_unheld(shadow_dir)
         ):
             raise WheelUpdateError(
-                f"{shadow_dir} already exists and a running kirocrew process uses it — "
-                "refusing to remove it. Stop that process and re-run."
+                f"{shadow_dir} already exists and a running kirocrew process uses it, or an "
+                "installed service starts from it — refusing to remove it. Stop that process, "
+                "or repair the unit as `kirocrew service status` says, and re-run."
             )
 
     _require_free_space(shadow_dir.parent)
@@ -1098,30 +1101,23 @@ def _completed_trees(layout: ManagedVenvLayout) -> list[Path]:
 
 def _launcher_tree(layout: ManagedVenvLayout) -> Path | None:
     """The tree ``~/.local/bin/kirocrew`` (the persisted launcher) resolves into."""
-    launcher = _realpath(Path.home() / ".local" / "bin" / "kirocrew")
-    parent = _realpath(layout.legacy.parent)
-    if launcher is None or parent is None:
-        return None
-    for tree in launcher.parents:
-        if tree.parent == parent:
-            return tree
-    return None
+    return _tree_holding(layout, Path.home() / ".local" / "bin" / "kirocrew")
 
 
 def _pinned_trees(layout: ManagedVenvLayout) -> set[Path]:
     """What no prune or rebuild may remove, resolved: the stable link's target,
-    the tree serving this process, and the one the persisted launcher resolves into.
+    the tree serving this process, the one the persisted launcher resolves into, and
+    those an installed service unit starts (:func:`_service_trees`).
     """
     trees = (_realpath(layout.stable_link), _realpath(Path(sys.prefix)), _launcher_tree(layout))
-    return {path for path in trees if path is not None}
+    return {path for path in trees if path is not None} | _service_trees(layout)
 
 
 def _prune_superseded_trees(layout: ManagedVenvLayout) -> None:
     """Delete owned versioned trees nothing needs; keep the current and one previous.
 
     Runs after a promotion, under the update lock. Never deleted: the legacy
-    directory, the stable link's target, the tree serving this process, the one
-    the persisted launcher resolves into, the most recent
+    directory, the trees :func:`_pinned_trees` names, the most recent
     :data:`_KEEP_PREVIOUS_TREES` others, any tree whose liveness lock some
     process holds (every process started from an engine-built tree holds it,
     see :mod:`kiro_crew.platform.tree_liveness`), and any tree whose installed
@@ -1581,10 +1577,12 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
     )
     from kiro_crew.platform.wheel_engine_layout import (  # noqa: F401
         _PIPX_METADATA_NAME,
+        _follows_stable_link,
         _legacy_nested_venv,
         _respawn_fallback,
         _respawn_tree_is_managed,
         _versioned_name,
+        account_venv_layout,
         respawn_executable,
         running_from_managed_venv,
         running_from_pipx,

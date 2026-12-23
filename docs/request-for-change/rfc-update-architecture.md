@@ -108,7 +108,8 @@ through it.
   fails is refused before any download.
 - Superseded trees are pruned after a promotion: the engine keeps the stable
   link's target, the previous tree, the tree serving the caller, the tree the
-  persisted launcher resolves into, and any tree some process holds. Every
+  persisted launcher resolves into, the trees an installed systemd unit or a
+  drop-in for it names in `ExecStart=`, and any tree some process holds. Every
   process started from an engine-built tree holds a shared liveness lock on it
   (`platform/tree_liveness.py`, taken at `kiro_crew.cli.main` after parsing
   for non-gateway commands; the gateway takes it off-loop after readiness,

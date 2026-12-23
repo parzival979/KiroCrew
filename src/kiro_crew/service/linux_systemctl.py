@@ -438,6 +438,19 @@ def _loaded_restart_prevent(*, user: bool) -> str | None:
     return _loaded_property("RestartPreventExitStatus", user=user)
 
 
+def _drop_in_remedy(directive: str, wanted: str, remedy: str, *, user: bool) -> str:
+    """*remedy*, preceded by the drop-in to change when the LOADED unit has any:
+    a drop-in that sets *directive* wins over whatever the unit file is given."""
+    drop_ins = _loaded_property("DropInPaths", user=user)
+    if not drop_ins:
+        return remedy
+    reload = "systemctl --user daemon-reload" if user else "sudo systemctl daemon-reload"
+    return (
+        f"if one of the loaded drop-ins ({drop_ins}) sets `{directive}`, change it there "
+        f"to `{wanted}` and run `{reload}`; otherwise {remedy}"
+    )
+
+
 def _restart_policy_line(state: _UnitState) -> str | None:
     """One line saying the LOADED unit's ``Restart=`` is not ``always``, with the
     remedy, or ``None`` when there is nothing to say.
@@ -463,13 +476,7 @@ def _restart_policy_line(state: _UnitState) -> str | None:
             f", or add a drop-in under /etc/systemd/system/{SERVICE_NAME}.service.d/ "
             "with `Restart=always` under [Service] and run `sudo systemctl daemon-reload`"
         )
-    drop_ins = _loaded_property("DropInPaths", user=user)
-    if drop_ins:
-        reload = "systemctl --user daemon-reload" if user else "sudo systemctl daemon-reload"
-        remedy = (
-            f"if one of the loaded drop-ins ({drop_ins}) sets `Restart=`, change it there "
-            f"to `Restart=always` and run `{reload}`; otherwise {remedy}"
-        )
+    remedy = _drop_in_remedy("Restart=", "Restart=always", remedy, user=user)
     return (
         f"the loaded unit has `Restart={value}`, which does not relaunch the gateway "
         f"after every exit (this build's unit carries `Restart=always`): {remedy}."
@@ -652,7 +659,8 @@ def _loaded_program(state: _UnitState) -> str:
 
 def _exec_start_line(state: _UnitState) -> str | None:
     """One line saying the LOADED unit starts the installer's venv while an
-    in-app update installed a newer tree, with the command that points the unit
+    in-app update installed a newer tree, or in one update's versioned tree
+    rather than through the stable link, with the command that points the unit
     at it, or ``None``.
 
     The installer installs into the fixed legacy ``crew-venv`` and points
@@ -663,27 +671,55 @@ def _exec_start_line(state: _UnitState) -> str | None:
     link. Same reading as :func:`_stale_unit_line`: the manager's loaded value,
     read-only, a loaded unit of ours only, and no claim when ``systemctl``
     printed no program or the link names the legacy tree itself.
+
+    A unit naming ``crew-venv-<version>`` outright keeps starting that version
+    too, and stops starting at all once the tree is gone, so it is named even
+    when the link still targets that tree, or the tree is already removed.
     """
     if state.load != "loaded" or not state.ours:
         return None
-    from kiro_crew.platform.wheel_engine_layout import managed_venv_layout
+    from kiro_crew.platform.wheel_engine_layout import (
+        _follows_stable_link,
+        _is_owned_tree,
+        _versioned_name,
+    )
+    from kiro_crew.service.common import service_venv_layout
 
     program = _loaded_program(state)
     if not program:
         return None
-    layout = managed_venv_layout()
+    layout = service_venv_layout()
     legacy = Path(os.path.realpath(layout.legacy))
     linked = Path(os.path.realpath(layout.stable_link))
     resolved = Path(os.path.realpath(program))
-    if linked == legacy or not resolved.is_relative_to(legacy):
-        return None
-    stable = layout.stable_link / resolved.relative_to(legacy)
+    if resolved.is_relative_to(legacy):
+        if linked == legacy:
+            return None
+        tree = legacy
+        where_from = (
+            "from the installer's venv, which in-app updates never change, so every "
+            f"service start runs the version installed there, not `{linked.name}`"
+        )
+    else:
+        parent = Path(os.path.realpath(layout.legacy.parent))
+        if not resolved.is_relative_to(parent) or _follows_stable_link(program, layout):
+            return None
+        tree = parent / resolved.relative_to(parent).parts[0]
+        if not _versioned_name(layout).fullmatch(tree.name) or (
+            tree.exists() and not _is_owned_tree(layout, tree)
+        ):
+            return None
+        where_from = (
+            f"from `{tree.name}`, the folder of one version, so every service start runs "
+            "that version whatever updates install, and fails once that folder is removed"
+        )
+    stable = layout.stable_link / resolved.relative_to(tree)
     if not (layout.is_managed_tree(layout.stable_link) and stable.is_file()):
         return None
     # Pasted verbatim: shell-quoted for the command, systemd-quoted for the unit value.
     if state.scope == "system":
-        # Not `sudo`: a root HOME resolves another data home, and the re-render
-        # then names the versioned tree rather than the link.
+        # Not `sudo`: it drops an operator's KIROCREW_HOME and KIROCREW_VENV, and
+        # the re-render would then not know the install's layout.
         pasted = shlex.quote(str(stable))
         remedy = f"run `{pasted} service install`, which asks for sudo itself"
     else:
@@ -692,11 +728,9 @@ def _exec_start_line(state: _UnitState) -> str | None:
         remedy = (
             f"point `ExecStart=`{where} at `{pasted}`, then run `systemctl --user daemon-reload`"
         )
-    return (
-        f"the loaded unit starts `{program}` from the installer's venv, which in-app "
-        f"updates never change, so every service start runs the version installed "
-        f"there, not `{linked.name}`: {remedy}."
-    )
+    in_unit = systemd_quote(str(stable))
+    remedy = _drop_in_remedy("ExecStart=", in_unit, remedy, user=state.scope == "user")
+    return f"the loaded unit starts `{program}` {where_from}: {remedy}."
 
 
 def _toolbox_version_line(state: _UnitState) -> str | None:

@@ -282,12 +282,12 @@ def _unit_program(bin_path: str, uid: int | None) -> str:
     unit starts and the profile's attach point never part. *uid* is the service
     account's; without it no profile is attached (``install_apparmor_profile``).
     """
-    from kiro_crew.platform import wheel_engine
     from kiro_crew.service import apparmor
+    from kiro_crew.service.common import service_venv_layout
 
     if os.environ.get("KIROCREW_SERVICE_BIN", "").strip():
         return bin_path
-    layout = wheel_engine.managed_venv_layout()
+    layout = service_venv_layout()
     through = layout.stable_link / "bin" / "kirocrew"
     try:
         if (
