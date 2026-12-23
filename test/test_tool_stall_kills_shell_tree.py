@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -843,6 +844,8 @@ class _Pidfds:
         self.unpinned_reads: list[int] = []
         self.on_signal: Callable[[int, int], None] = lambda _pid, _sig: None
         self.raw_error: OSError | None = None
+        #: Whether ``/proc`` belongs to the PID namespace the opens resolve in.
+        self.own_proc = True
         self._wrappers = wrappers
         self._monkeypatch = monkeypatch
         self._real_close = os.close
@@ -852,6 +855,12 @@ class _Pidfds:
         monkeypatch.setattr(platform_compat, "get_process_start_id", self.start_ids.get)
         monkeypatch.setattr(platform_compat, "kill_pid", self._numeric_signal)
         monkeypatch.setattr(_process_group_supervisor, "_syscall", self._raw_syscall)
+        monkeypatch.setattr(
+            _process_group_supervisor,
+            "_proc_numbers_own_namespace",
+            lambda: self.own_proc,
+            raising=False,
+        )
         if wrappers:
             monkeypatch.setattr(os, "pidfd_open", self._open, raising=False)
             monkeypatch.setattr(signal, "pidfd_send_signal", self._send, raising=False)
@@ -1135,6 +1144,92 @@ def test_terminate_pids_pinned_never_signals_a_recycled_or_protected_pid(
         == 0
     )
     assert host.events == [("open", _SHELL_PID), ("close", _SHELL_PID)]
+
+
+def test_terminate_pids_pinned_refuses_a_matching_target_of_another_namespaces_proc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target with the same number in both namespaces matches its start id, but the
+    root it was walked from in that ``/proc`` need not be the caller's."""
+    host = _Pidfds(monkeypatch)
+    host.start_ids[_CHILD_PID] = "start-child"
+    host.own_proc = False
+
+    assert platform_compat.terminate_pids_pinned([(_CHILD_PID, "start-child")], grace_secs=0.0) == 0
+    assert host.events == []
+
+
+def test_a_pid_recycled_during_the_namespace_read_is_not_signalled_by_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = _Pidfds(monkeypatch)
+    host.start_ids[_CHILD_PID] = "start-child"
+
+    def recycled_meanwhile() -> bool:
+        host.start_ids[_CHILD_PID] = "start-stranger"
+        return True
+
+    monkeypatch.setattr(
+        _process_group_supervisor, "_proc_numbers_own_namespace", recycled_meanwhile
+    )
+    sent: list[int] = []
+    monkeypatch.setattr(platform_compat, "kill_pid", lambda pid, _sig: sent.append(pid))
+
+    platform_compat._signal_pinned_pid(_CHILD_PID, "start-child", platform_compat.SIGKILL)
+    assert sent == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="pidfds and /proc are Linux's")
+def test_a_bystander_under_the_number_proc_gives_the_target_is_never_signalled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Two real children and an ancestor ``/proc``'s numbering: it lists the target under
+    the number that names the bystander here. No route, pinned or by number, may signal."""
+    supervisor = _process_group_supervisor
+    if not supervisor.can_reap() or not supervisor._proc_numbers_own_namespace():
+        pytest.skip("requires pidfd_open and a /proc of this PID namespace")
+    real_start = platform_compat.get_process_start_id
+    keep_alive = [sys.executable, "-c", "import time; time.sleep(60)"]
+    children: list[subprocess.Popen[bytes]] = []
+    try:
+        for _ in range(2):
+            children.append(subprocess.Popen(keep_alive, cwd=tmp_path))
+        target, bystander = children
+        start = real_start(target.pid)
+        assert start
+        # What such a /proc answers: the target under the bystander's number.
+        host_number = {bystander.pid: target.pid}
+        monkeypatch.setattr(
+            platform_compat,
+            "get_process_start_id",
+            lambda pid: real_start(host_number.get(pid, pid)),
+        )
+
+        def host_proc(name: str) -> object:
+            if not host_number or name != "/proc/self/status":
+                return Path(name)
+            # This process has the same number in both namespaces.
+            info = b"Pid:\t%d\nNSpid:\t%d\t%d\n" % ((os.getpid(),) * 3)
+            return SimpleNamespace(read_bytes=lambda: info)
+
+        monkeypatch.setattr(supervisor, "Path", host_proc)
+        sent: list[int] = []
+        monkeypatch.setattr(platform_compat, "kill_pid", lambda pid, _sig: sent.append(pid))
+
+        found = [(bystander.pid, start)]
+        assert platform_compat.terminate_pids_pinned(found, grace_secs=0.0) == 0
+        platform_compat._signal_pinned_pid(bystander.pid, start, platform_compat.SIGKILL)
+        assert sent == []
+
+        # Once /proc is this namespace's own again, the same target is ended.
+        host_number.clear()
+        assert platform_compat.terminate_pids_pinned([(target.pid, start)], grace_secs=0.0) == 1
+        assert target.wait(timeout=FALLBACK_TIMEOUT_SECS) < 0
+        assert bystander.poll() is None
+    finally:
+        for child in children:
+            child.kill()
+            child.wait(timeout=FALLBACK_TIMEOUT_SECS)
 
 
 def test_terminate_pids_pinned_does_not_count_a_survivor(

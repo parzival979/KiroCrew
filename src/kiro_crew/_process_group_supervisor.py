@@ -236,15 +236,50 @@ def _pidfd_send_signal(fd: int, sig: int) -> None:
     _syscall(_SYS_PIDFD_SEND_SIGNAL, fd, sig, None, 0)
 
 
+#: The link text of the initial PID namespace, whose inode number every kernel fixes.
+_INITIAL_PID_NAMESPACE = "pid:[4026531836]"
+
+
+def _proc_numbers_own_namespace() -> bool:
+    """Whether ``/proc`` and this process's own syscalls give a pid the same meaning.
+
+    False on Linux when ``/proc`` belongs to another PID namespace: a pid, parent or
+    group read there then says nothing about the process a syscall reaches under that
+    number, even where one process happens to have the same number in both. ``NSpid:``
+    lists this process's number in each namespace from ``/proc``'s down to its own, so
+    one entry means they are the same one. A kernel before 4.1 has no ``NSpid:``; there
+    this process must be in the initial namespace, which has no ancestor, or in that of
+    ``/proc``'s own pid 1. Linux 3.8 added the ``ns/pid`` and ``ns/mnt`` links together,
+    so ``ns/mnt`` alone means a kernel built without PID namespaces, and neither link
+    means an older kernel that cannot tell. A host with no Linux ``/proc`` has no such split.
+    """
+    if not sys.platform.startswith("linux"):
+        return True
+    try:
+        status = Path("/proc/self/status").read_bytes()
+    except OSError:
+        return False
+    for line in status.splitlines():
+        if line.startswith(b"NSpid:"):
+            return len(line.split()) == 2
+    if not os.path.lexists("/proc/self/ns/pid"):
+        return os.path.lexists("/proc/self/ns/mnt")
+    try:
+        own = os.readlink("/proc/self/ns/pid")
+        return own == _INITIAL_PID_NAMESPACE or own == os.readlink("/proc/1/ns/pid")
+    except OSError:
+        return False
+
+
 def can_reap() -> bool:
-    """Whether a group member can be pinned before it is signalled (Linux pidfd)."""
+    """Whether :func:`_signal_member` can signal here: a Linux pidfd and our own ``/proc``."""
     if not sys.platform.startswith("linux") or not Path("/proc").is_dir():
         return False
     try:
         os.close(_pidfd_open(os.getpid()))
     except (OSError, AttributeError):
         return False
-    return True
+    return _proc_numbers_own_namespace()
 
 
 def _die_with_parent(parent: int) -> None:
@@ -285,7 +320,7 @@ def _signal_member(pid: int, pgid: int, sig: int) -> bool:
             raw = Path(f"/proc/{pid}/stat").read_bytes()
         except OSError:
             return False
-        if not _proc_stat_group_member(raw, pgid):
+        if not _proc_stat_group_member(raw, pgid) or not _proc_numbers_own_namespace():
             return False
         try:
             _pidfd_send_signal(fd, sig)
