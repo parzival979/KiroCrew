@@ -23,12 +23,14 @@ token), `CHANNEL_REAL=1` for real Slack (Socket Mode inbound, journaled and fsyn
 before each ack, an envelope from a workspace other than the token's acked and dropped, history backfilled on connect; a message from a channel, private channel or group DM is backfilled only when it mentions the bot, until a live message of that kind shows the app subscribes to every message of it, so a mention-only app is not handed other bots' requests; a reaction's author is looked up with `users.info`, so a bot's reaction is a bot's under `"*"`; each message's sender is named from the `user_profile` (a bot's, `bot_profile`) Slack puts on the message, else `users.info`, and its conversation from `conversations.info` (`names.py`: a name a message's profile carried is learned for that id, so its later reactions, clicks and profile-less posts are named with no lookup; cached an hour, a failure or missing scope for a minute, the bot check reusing a successful answer but asking again past a cached failure, and keeping each successful classification for the feed's life, apart from the name TTL; a DM is named by its person, a private channel or group DM only when the token can read it, which the shipped manifest's `channels:read`/`im:read` do not cover; a lookup runs on its own thread; a live Socket Mode event takes only cached names, so its ack never waits, and a backfilled message waits at most 1.5 s; a missing name leaves the ids alone and the cache fills for the next message) into the event's `user_name` and `channel_name`), `SLACK_REPLY_ONLY` (per bot: a message opens its conversation only for the bots whose sender list hears its author),
 `SLACK_SEED_SINCE_S`. Its bot token scopes and Socket Mode events are owned by
 `website/src/pages/members/slackChannelManifest.ts` (the Bots page's app manifest):
-the four `*:history` scopes, `channels:read`, `im:read`, `users:read`,
+`channels:history`, `im:history`, `mpim:history`, `channels:read`, `im:read`, `users:read`,
 `chat:write`, `reactions:read`, `reactions:write`, `app_mentions:read`, `files:read`
-and `files:write`, and the four `message.*` events, `app_mention` and
-`reaction_added`. `test/channel_slack/test_app_manifest_scopes.py` fails when the
+and `files:write`, and `message.channels`, `message.im`, `message.mpim`, `app_mention` and
+`reaction_added`. No `groups:history` or `message.groups`: in a private channel the Bot
+hears only @mentions (as `app_mention`) unless the owner adds both to the app in Slack,
+and no user scope. `test/channel_slack/test_app_manifest_scopes.py` fails when the
 server calls a Slack method or handles an event those lists do not cover, or when
-they ask for one it does not use. Its unit tests are `test/channel_slack/`; the end-to-end runs
+they ask for one it does not use beyond those two (`NOT_ASKED_SCOPES`). Its unit tests are `test/channel_slack/`; the end-to-end runs
 against a fake Slack, and the live scripts a person runs against real Slack, are in
 `scripts/channel_slack/`.
 
@@ -618,9 +620,9 @@ chat app -> server queue (cursor, sender allow list) --events_poll--> events shi
   pass; the other method continues. The next pass runs after the longer of the
   rest and all Slack `Retry-After` deadlines, as does a pass a timeout ended.
   A gap whose read fails stays saved and is asked once per paced pass; passes
-  are at least 300 s apart. Only a gap Slack answers `thread_not_found` for is
-  dropped at once; the thread's tracking marks stay, so it is read on the next
-  connect. A gap whose read timed out moves behind the others, thread gaps
+  are at least 300 s apart. The feed drops a gap on `thread_not_found`, or on
+  `missing_scope` if the gap belongs to an untracked thread; other `missing_scope`
+  gaps keep their start and move behind the gaps saved at that moment. A gap whose read timed out moves behind the others, thread gaps
   included, so a history read that keeps timing out does not hold back the thread
   reads. A rate-limited gap keeps its place. Deleted threads' gaps stay
   absent on retries; the next hello pins their tracked threads again.

@@ -8,7 +8,16 @@
  * Slack refuse the manifest, so the i18n lint is off for this file.
  *
  * Only what the server calls and reads today: no `assistant:write` (agent
- * sessions are off for this server) and no interactivity (it posts no buttons).
+ * sessions are off for this server), no interactivity (it posts no buttons) and
+ * no user scope (the server holds no user token).
+ *
+ * No `groups:history` and no `message.groups` either: reading every message of
+ * a private channel is a scope a workspace admin may refuse, and an @mention
+ * there arrives as `app_mention` without it. The cost is that in a private
+ * channel the Bot hears only @mentions and cannot read earlier messages. An
+ * owner who adds both to the app in Slack gets them: the server reads what the
+ * app subscribes to.
+ *
  * `test/channel_slack/test_app_manifest_scopes.py` reads these two lists from
  * this file and fails when the server calls a Slack method or handles an event
  * they do not cover, or when they ask for one the server does not use.
@@ -22,7 +31,6 @@ export const SLACK_CHANNEL_BOT_SCOPES = [
   'chat:write',
   'files:read',
   'files:write',
-  'groups:history',
   'im:history',
   'im:read',
   'mpim:history',
@@ -35,7 +43,6 @@ export const SLACK_CHANNEL_BOT_SCOPES = [
 export const SLACK_CHANNEL_BOT_EVENTS = [
   'app_mention',
   'message.channels',
-  'message.groups',
   'message.im',
   'message.mpim',
   'reaction_added',
